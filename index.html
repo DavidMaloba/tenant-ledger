@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Tenant Ledger</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">◆</span>
+        <h2>Tenant Ledger</h2>
+      </div>
+      <nav>
+        <a href="#" class="active">Dashboard</a>
+        <a href="#add-tenant">Add Tenant</a>
+        <a href="#records">Records</a>
+        <a href="#unpaid">Unpaid</a>
+        <a href="#reports">Reports</a>
+      </nav>
+      <div class="sidebar-foot">
+        <p>Nairobi Property Book</p>
+      </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="main">
+      <header>
+        <div>
+          <p class="eyebrow">Ledger &middot; <span id="todayDate"></span></p>
+          <h1>Welcome back, David</h1>
+        </div>
+        <p class="saved-indicator" id="savedIndicator">Not saved yet</p>
+      </header>
+
+      <!-- Summary stats -->
+      <section class="stats">
+        <div class="stat-card">
+          <span class="stat-label">Collected (filtered view)</span>
+          <span class="stat-value" id="statCollected">Ksh 0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Outstanding</span>
+          <span class="stat-value" id="statOutstanding">Ksh 0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Entries shown</span>
+          <span class="stat-value" id="statCount">0</span>
+        </div>
+      </section>
+
+      <!-- Add / Edit Tenant Form -->
+      <section class="card" id="add-tenant">
+        <div class="card-head">
+          <h2 id="formTitle">Add tenant entry</h2>
+        </div>
+        <p class="form-error" id="formError"></p>
+        <form id="tenantForm">
+          <div class="form-grid">
+            <div class="field">
+              <label for="tenantSelect">Tenant name</label>
+              <select id="tenantSelect" required>
+                <option value="">-- Select tenant --</option>
+                <option value="Alex Kipkoech">Alex Kipkoech</option>
+                <option value="Faith Atieno">Faith Atieno</option>
+                <option value="Kevin Otieno">Kevin Otieno</option>
+                <option value="Linda Wambui">Linda Wambui</option>
+                <option value="Zacheus Mabeto">Zacheus Mabeto</option>
+                <option value="Alex Nyongesa">Alex Nyongesa</option>
+                <option value="Acholi Nyabuto">Acholi Nyabuto</option>
+                <option value="Malesa Nyongesa">Malesa Nyongesa</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="unitField">Unit</label>
+              <input type="text" id="unitField" readonly placeholder="Auto-filled">
+            </div>
+
+            <div class="field">
+              <label for="amountPaid">Amount paid</label>
+              <input type="number" min="0" step="1" placeholder="e.g. 12000" id="amountPaid" required>
+            </div>
+
+            <div class="field">
+              <label for="monthlyRent">Monthly rent (fixed)</label>
+              <input type="number" id="monthlyRent" readonly>
+            </div>
+
+            <div class="field">
+              <label for="paymentDate">Payment date</label>
+              <input type="date" id="paymentDate" required>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="submitBtn">Record entry</button>
+            <button type="button" id="cancelEditBtn" class="ghost-btn" hidden>Cancel edit</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Unpaid tracker -->
+      <section class="card" id="unpaid">
+        <div class="card-head">
+          <h2>Unpaid tracker</h2>
+          <select id="unpaidMonth"></select>
+        </div>
+        <ul class="unpaid-list" id="unpaidList"></ul>
+        <p class="empty-state" id="unpaidEmptyState">Every tenant has paid for this month. Ledger's clean.</p>
+      </section>
+
+      <!-- Tenant Table -->
+      <section class="card" id="records">
+        <div class="card-head">
+          <h2>Tenant records</h2>
+          <button type="button" id="exportBtn" class="ghost-btn">Export CSV</button>
+        </div>
+
+        <div class="toolbar">
+          <input type="text" id="searchInput" placeholder="Search by tenant name&hellip;">
+          <select id="statusFilter">
+            <option value="all">All statuses</option>
+            <option value="paid">Paid</option>
+            <option value="partial">Partial</option>
+            <option value="due">Due</option>
+          </select>
+          <select id="monthFilter">
+            <option value="all">All months</option>
+          </select>
+          <select id="unitFilter">
+            <option value="all">All units</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <table id="tenantTable">
+            <thead>
+              <tr>
+                <th data-sort="name">Name<span class="sort-arrow"></span></th>
+                <th>Unit</th>
+                <th data-sort="paid" class="num">Paid<span class="sort-arrow"></span></th>
+                <th data-sort="rent" class="num">Rent<span class="sort-arrow"></span></th>
+                <th data-sort="balance" class="num">Balance<span class="sort-arrow"></span></th>
+                <th>Status</th>
+                <th data-sort="date">Date<span class="sort-arrow"></span></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- Rows are added with JS -->
+            </tbody>
+          </table>
+          <p class="empty-state" id="emptyState">No entries match this view. Add or adjust your filters above.</p>
+        </div>
+      </section>
+
+      <!-- Charts -->
+      <section class="chart-row" id="reports">
+        <section class="card chart-card">
+          <h2>Payments by tenant</h2>
+          <div class="chart-holder">
+            <canvas id="paymentChart" height="220"></canvas>
+            <p class="chart-empty" id="chartEmpty1">No data to chart yet.</p>
+          </div>
+        </section>
+
+        <section class="card chart-card">
+          <h2>Collected vs. rent due</h2>
+          <div class="chart-holder">
+            <canvas id="comparisonChart" height="220"></canvas>
+            <p class="chart-empty" id="chartEmpty2">No data to chart yet.</p>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
