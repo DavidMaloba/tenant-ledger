@@ -17,28 +17,63 @@ const unpaidMonthSelect = document.getElementById('unpaidMonth');
 
 const STORAGE_KEY = 'tenantLedgerEntries';
 
-// Fixed monthly rent & unit per tenant
-const tenantRents = {
-  "Alex Kipkoech": 11000,
-  "Faith Atieno": 12000,
-  "Kevin Otieno": 15000,
-  "Linda Wambui": 14000,
-  "Zacheus Mabeto": 14000,
-  "Alex Nyongesa": 13000,
-  "Acholi Nyabuto": 14000,
-  "Malesa Nyongesa": 13000
-};
+// ---------- tenants (editable from the Tenants section) ----------
 
-const tenantUnits = {
-  "Alex Kipkoech": "A1",
-  "Faith Atieno": "A2",
-  "Kevin Otieno": "B1",
-  "Linda Wambui": "B2",
-  "Zacheus Mabeto": "C1",
-  "Alex Nyongesa": "C2",
-  "Acholi Nyabuto": "D1",
-  "Malesa Nyongesa": "D2"
-};
+const TENANTS_KEY = 'tenantLedgerTenants';
+
+const DEFAULT_TENANTS = [
+  { id: 't1', name: 'Alex Kipkoech',   unit: 'A1', rent: 11000, active: true },
+  { id: 't2', name: 'Faith Atieno',    unit: 'A2', rent: 12000, active: true },
+  { id: 't3', name: 'Kevin Otieno',    unit: 'B1', rent: 15000, active: true },
+  { id: 't4', name: 'Linda Wambui',    unit: 'B2', rent: 14000, active: true },
+  { id: 't5', name: 'Zacheus Mabeto',  unit: 'C1', rent: 14000, active: true },
+  { id: 't6', name: 'Alex Nyongesa',   unit: 'C2', rent: 13000, active: true },
+  { id: 't7', name: 'Acholi Nyabuto',  unit: 'D1', rent: 14000, active: true },
+  { id: 't8', name: 'Malesa Nyongesa', unit: 'D2', rent: 13000, active: true }
+];
+
+// Rent and unit lookups for tenants who live here now (rebuilt whenever tenants change)
+const tenantRents = {};
+const tenantUnits = {};
+
+function loadTenants() {
+  try {
+    const raw = localStorage.getItem(TENANTS_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(t => t && typeof t.name === 'string' && typeof t.rent === 'number');
+      }
+    }
+  } catch (err) {
+    console.warn('Could not read saved tenants, using the starting list.', err);
+  }
+  const seeded = DEFAULT_TENANTS.map(t => ({ ...t }));
+  try { localStorage.setItem(TENANTS_KEY, JSON.stringify(seeded)); } catch (err) { /* ignore */ }
+  return seeded;
+}
+
+function saveTenants() {
+  localStorage.setItem(TENANTS_KEY, JSON.stringify(tenants));
+  updateSavedIndicator('Saved');
+}
+
+function sortedTenants() {
+  return tenants.slice().sort((a, b) =>
+    String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+}
+
+function rebuildTenantMaps() {
+  Object.keys(tenantRents).forEach(k => delete tenantRents[k]);
+  Object.keys(tenantUnits).forEach(k => delete tenantUnits[k]);
+  sortedTenants().filter(t => t.active).forEach(t => {
+    tenantRents[t.name] = t.rent;
+    tenantUnits[t.name] = t.unit;
+  });
+}
+
+let tenants = loadTenants();
+rebuildTenantMaps();
 
 let entries = loadEntries();
 let editingId = null;
@@ -191,7 +226,7 @@ form.addEventListener('submit', function (e) {
     rent,
     balance: rent - paid,
     date,
-    unit: tenantUnits[name] || ''
+    unit: unitField.value || tenantUnits[name] || ''
   };
 
   if (editingId) {
@@ -212,6 +247,7 @@ form.addEventListener('submit', function (e) {
 
 cancelEditBtn.addEventListener('click', function () {
   exitEditMode();
+  populateTenantSelect();
   form.reset();
   unitField.value = '';
   monthlyRent.value = '';
@@ -223,24 +259,30 @@ function startEdit(id) {
   if (!entry) return;
 
   editingId = id;
+  if (![...tenantSelect.options].some(o => o.value === entry.name)) {
+    const opt = document.createElement('option');
+    opt.value = entry.name;
+    opt.textContent = entry.name + ' (moved out)';
+    tenantSelect.appendChild(opt);
+  }
   tenantSelect.value = entry.name;
   unitField.value = entry.unit || tenantUnits[entry.name] || '';
   monthlyRent.value = entry.rent;
   amountPaid.value = entry.paid;
   paymentDate.value = entry.date;
 
-  submitBtn.textContent = 'Update entry';
-  formTitle.textContent = 'Edit tenant entry';
+  submitBtn.textContent = 'Update payment';
+  formTitle.textContent = 'Edit payment';
   cancelEditBtn.hidden = false;
   clearFormError();
 
-  document.getElementById('add-tenant').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('add-payment').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function exitEditMode() {
   editingId = null;
-  submitBtn.textContent = 'Record entry';
-  formTitle.textContent = 'Add tenant entry';
+  submitBtn.textContent = 'Record payment';
+  formTitle.textContent = 'Record a payment';
   cancelEditBtn.hidden = true;
 }
 
@@ -264,7 +306,7 @@ function logPaymentFor(name) {
   tenantSelect.value = name;
   tenantSelect.dispatchEvent(new Event('change'));
   paymentDate.value = todayStr;
-  document.getElementById('add-tenant').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('add-payment').scrollIntoView({ behavior: 'smooth', block: 'start' });
   amountPaid.focus();
 }
 
@@ -451,7 +493,9 @@ function populateMonthFilterOptions() {
 
 function populateUnitFilterOptions() {
   const current = unitFilter.value;
-  const units = Array.from(new Set(Object.values(tenantUnits))).sort();
+  const units = Array.from(new Set(
+    tenants.map(t => t.unit).concat(entries.map(e => e.unit)).filter(Boolean)
+  )).sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
   unitFilter.innerHTML = '<option value="all">All units</option>' +
     units.map(u => `<option value="${u}">${u}</option>`).join('');
   unitFilter.value = units.includes(current) ? current : 'all';
@@ -501,7 +545,11 @@ function renderUnpaidTracker() {
     </li>
   `).join('');
 
-  document.getElementById('unpaidEmptyState').style.display = owing.length === 0 ? 'block' : 'none';
+  const unpaidEmpty = document.getElementById('unpaidEmptyState');
+  unpaidEmpty.textContent = Object.keys(tenantRents).length === 0
+    ? 'No tenants yet. Add one in the Tenants section.'
+    : "Every tenant has paid for this month. Ledger's clean.";
+  unpaidEmpty.style.display = owing.length === 0 ? 'block' : 'none';
 
   list.querySelectorAll('.log-payment-btn').forEach(btn => {
     btn.addEventListener('click', () => logPaymentFor(btn.dataset.name));
@@ -542,6 +590,8 @@ document.getElementById('exportBtn').addEventListener('click', exportCSV);
 // ---------- data change orchestration ----------
 
 function onDataChanged() {
+  populateTenantSelect();
+  renderTenantsList();
   populateMonthFilterOptions();
   populateUnitFilterOptions();
   populateUnpaidMonthOptions();
@@ -629,6 +679,190 @@ themeToggle.addEventListener('click', () => {
 
 applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 
+// ---------- tenants section ----------
+
+const tenantForm = document.getElementById('tenantManageForm');
+const tName = document.getElementById('tName');
+const tUnit = document.getElementById('tUnit');
+const tRent = document.getElementById('tRent');
+const tSubmit = document.getElementById('tSubmit');
+const tCancel = document.getElementById('tCancel');
+const tenantFormTitle = document.getElementById('tenantFormTitle');
+const tenantError = document.getElementById('tenantError');
+const tenantListEl = document.getElementById('tenantList');
+const movedOutListEl = document.getElementById('movedOutList');
+const movedOutWrap = document.getElementById('movedOutWrap');
+let editingTenantId = null;
+
+function showTenantError(msg) {
+  tenantError.textContent = msg;
+  tenantError.classList.add('visible');
+}
+
+function clearTenantError() {
+  tenantError.textContent = '';
+  tenantError.classList.remove('visible');
+}
+
+function tenantHasPayments(name) {
+  return entries.some(e => e.name === name);
+}
+
+function populateTenantSelect() {
+  const current = tenantSelect.value;
+  const names = Object.keys(tenantRents);
+  tenantSelect.innerHTML = '<option value="">-- Select tenant --</option>' +
+    names.map(n => `<option value="${escapeHTML(n)}">${escapeHTML(n)}</option>`).join('');
+  if (names.includes(current)) {
+    tenantSelect.value = current;
+    if (!editingId) {
+      unitField.value = tenantUnits[current] || '';
+      monthlyRent.value = tenantRents[current] || '';
+    }
+  } else if (!editingId) {
+    tenantSelect.value = '';
+    unitField.value = '';
+    monthlyRent.value = '';
+  }
+}
+
+function tenantRow(t, buttons) {
+  return `
+    <li>
+      <div>
+        <div class="unpaid-name">${escapeHTML(t.name)}</div>
+        <div class="unpaid-meta">${escapeHTML(t.unit)} &middot; Ksh ${t.rent.toLocaleString()} / month</div>
+      </div>
+      <div class="row-actions">${buttons}</div>
+    </li>`;
+}
+
+function renderTenantsList() {
+  const all = sortedTenants();
+  const current = all.filter(t => t.active);
+  const gone = all.filter(t => !t.active);
+
+  tenantListEl.innerHTML = current.map(t => {
+    const hasPay = tenantHasPayments(t.name);
+    return tenantRow(t, `
+      <button class="icon-btn edit" data-act="edit" data-id="${t.id}">Edit</button>
+      <button class="icon-btn delete" data-act="${hasPay ? 'moveout' : 'delete'}" data-id="${t.id}">${hasPay ? 'Move out' : 'Delete'}</button>`);
+  }).join('');
+  document.getElementById('tenantEmptyState').style.display = current.length === 0 ? 'block' : 'none';
+
+  movedOutWrap.hidden = gone.length === 0;
+  movedOutListEl.innerHTML = gone.map(t => tenantRow(t,
+    `<button class="icon-btn edit" data-act="restore" data-id="${t.id}">Restore</button>`)).join('');
+}
+
+function tenantsChanged() {
+  saveTenants();
+  rebuildTenantMaps();
+  onDataChanged();
+}
+
+function exitTenantEdit() {
+  editingTenantId = null;
+  tSubmit.textContent = 'Add tenant';
+  tenantFormTitle.textContent = 'Add a tenant';
+  tCancel.hidden = true;
+}
+
+function handleTenantAction(e) {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const t = tenants.find(x => x.id === btn.dataset.id);
+  if (!t) return;
+  const act = btn.dataset.act;
+
+  if (act === 'edit') {
+    editingTenantId = t.id;
+    tName.value = t.name;
+    tUnit.value = t.unit;
+    tRent.value = t.rent;
+    tSubmit.textContent = 'Update tenant';
+    tenantFormTitle.textContent = 'Edit tenant';
+    tCancel.hidden = false;
+    clearTenantError();
+    tenantForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    tName.focus();
+  } else if (act === 'moveout') {
+    if (!confirm(`Mark ${t.name} as moved out? Their past payments stay in the records, but they will no longer show in the payment form or the unpaid tracker.`)) return;
+    t.active = false;
+    if (editingTenantId === t.id) { exitTenantEdit(); tenantForm.reset(); }
+    tenantsChanged();
+  } else if (act === 'delete') {
+    if (!confirm(`Delete ${t.name}? They have no payments recorded, so nothing else is affected.`)) return;
+    tenants = tenants.filter(x => x.id !== t.id);
+    if (editingTenantId === t.id) { exitTenantEdit(); tenantForm.reset(); }
+    tenantsChanged();
+  } else if (act === 'restore') {
+    const clash = tenants.find(x => x.active && x.unit.toLowerCase() === t.unit.toLowerCase());
+    if (clash) {
+      alert(`Unit ${t.unit} now belongs to ${clash.name}. Change one of them first.`);
+      return;
+    }
+    t.active = true;
+    tenantsChanged();
+  }
+}
+
+tenantListEl.addEventListener('click', handleTenantAction);
+movedOutListEl.addEventListener('click', handleTenantAction);
+
+tenantForm.addEventListener('submit', function (e) {
+  e.preventDefault();
+  clearTenantError();
+
+  const name = tName.value.trim().replace(/\s+/g, ' ');
+  const unit = tUnit.value.trim();
+  const rent = parseFloat(tRent.value);
+
+  if (!name) { showTenantError('Please enter the tenant\u2019s name.'); return; }
+  if (!unit) { showTenantError('Please enter the unit, for example E1.'); return; }
+  if (isNaN(rent) || rent <= 0) { showTenantError('Enter a monthly rent above 0.'); return; }
+
+  const sameName = tenants.find(t => t.name.toLowerCase() === name.toLowerCase() && t.id !== editingTenantId);
+  if (sameName) {
+    showTenantError(sameName.active
+      ? `There is already a tenant called ${sameName.name}.`
+      : `${sameName.name} is in the Moved out list. Use Restore there instead.`);
+    return;
+  }
+  const unitClash = tenants.find(t => t.active && t.unit.toLowerCase() === unit.toLowerCase() && t.id !== editingTenantId);
+  if (unitClash) {
+    showTenantError(`Unit ${unit} already belongs to ${unitClash.name}.`);
+    return;
+  }
+
+  if (editingTenantId) {
+    const t = tenants.find(x => x.id === editingTenantId);
+    if (t) {
+      const oldName = t.name;
+      t.name = name;
+      t.unit = unit;
+      t.rent = rent;
+      if (oldName !== name) {
+        // keep their payment history attached to the new name
+        entries.forEach(en => { if (en.name === oldName) en.name = name; });
+        saveEntries();
+      }
+    }
+    exitTenantEdit();
+  } else {
+    tenants.push({ id: 't' + Date.now(), name, unit, rent, active: true });
+  }
+
+  tenantForm.reset();
+  tenantsChanged();
+});
+
+tCancel.addEventListener('click', function () {
+  exitTenantEdit();
+  tenantForm.reset();
+  clearTenantError();
+});
+
 // ---------- phone sort dropdown ----------
 
 const sortSelect = document.getElementById('sortSelect');
@@ -642,7 +876,7 @@ sortSelect.addEventListener('change', () => {
 // ---------- sidebar highlight follows the page ----------
 
 const navLinks = document.querySelectorAll('.sidebar nav a');
-const spyTargets = ['top', 'add-tenant', 'unpaid', 'records', 'reports']
+const spyTargets = ['top', 'add-payment', 'unpaid', 'records', 'reports', 'tenants']
   .map(id => document.getElementById(id));
 let spyQueued = false;
 
@@ -669,6 +903,8 @@ window.addEventListener('resize', queueNavUpdate);
 
 // ---------- initial render ----------
 
+populateTenantSelect();
+renderTenantsList();
 populateMonthFilterOptions();
 populateUnitFilterOptions();
 populateUnpaidMonthOptions();

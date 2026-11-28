@@ -20,10 +20,11 @@
       </div>
       <nav>
         <a href="#top" class="active"><span class="lbl-full">Dashboard</span><span class="lbl-short">Home</span></a>
-        <a href="#add-tenant"><span class="lbl-full">Add Tenant</span><span class="lbl-short">Add</span></a>
+        <a href="#add-payment"><span class="lbl-full">Add Payment</span><span class="lbl-short">Pay</span></a>
         <a href="#unpaid">Unpaid</a>
         <a href="#records">Records</a>
         <a href="#reports">Reports</a>
+        <a href="#tenants">Tenants</a>
       </nav>
       <div class="sidebar-foot">
         <p>Nairobi Property Book</p>
@@ -63,9 +64,9 @@
       </section>
 
       <!-- Add / Edit Tenant Form -->
-      <section class="card" id="add-tenant">
+      <section class="card" id="add-payment">
         <div class="card-head">
-          <h2 id="formTitle">Add tenant entry</h2>
+          <h2 id="formTitle">Record a payment</h2>
         </div>
         <p class="form-error" id="formError"></p>
         <form id="tenantForm">
@@ -74,14 +75,6 @@
               <label for="tenantSelect">Tenant name</label>
               <select id="tenantSelect" required>
                 <option value="">-- Select tenant --</option>
-                <option value="Alex Kipkoech">Alex Kipkoech</option>
-                <option value="Faith Atieno">Faith Atieno</option>
-                <option value="Kevin Otieno">Kevin Otieno</option>
-                <option value="Linda Wambui">Linda Wambui</option>
-                <option value="Zacheus Mabeto">Zacheus Mabeto</option>
-                <option value="Alex Nyongesa">Alex Nyongesa</option>
-                <option value="Acholi Nyabuto">Acholi Nyabuto</option>
-                <option value="Malesa Nyongesa">Malesa Nyongesa</option>
               </select>
             </div>
 
@@ -107,7 +100,7 @@
           </div>
 
           <div class="form-actions">
-            <button type="submit" id="submitBtn">Record entry</button>
+            <button type="submit" id="submitBtn">Record payment</button>
             <button type="button" id="cancelEditBtn" class="ghost-btn" hidden>Cancel edit</button>
           </div>
         </form>
@@ -192,6 +185,44 @@
             <p class="chart-empty" id="chartEmpty2">No data to chart yet.</p>
           </div>
         </section>
+      </section>
+    <!-- Tenants -->
+      <section class="card" id="tenants">
+        <div class="card-head">
+          <h2>Tenants</h2>
+        </div>
+
+        <h3 class="sub-head first" id="tenantFormTitle">Add a tenant</h3>
+        <p class="form-error" id="tenantError"></p>
+        <form id="tenantManageForm">
+          <div class="form-grid three">
+            <div class="field">
+              <label for="tName">Full name</label>
+              <input type="text" id="tName" placeholder="e.g. Jane Wanjiru" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="tUnit">Unit</label>
+              <input type="text" id="tUnit" placeholder="e.g. E1" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="tRent">Monthly rent (Ksh)</label>
+              <input type="number" id="tRent" min="1" step="1" placeholder="e.g. 12000">
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" id="tSubmit">Add tenant</button>
+            <button type="button" id="tCancel" class="ghost-btn" hidden>Cancel edit</button>
+          </div>
+        </form>
+
+        <h3 class="sub-head">Current tenants</h3>
+        <ul class="unpaid-list tenant-list" id="tenantList"></ul>
+        <p class="empty-state" id="tenantEmptyState">No tenants yet. Add your first one above.</p>
+
+        <div id="movedOutWrap" hidden>
+          <h3 class="sub-head">Moved out</h3>
+          <ul class="unpaid-list tenant-list muted" id="movedOutList"></ul>
+        </div>
       </section>
     </main>
   </div>
