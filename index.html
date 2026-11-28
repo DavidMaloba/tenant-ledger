@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Tenant Ledger</title>
   <link rel="stylesheet" href="style.css">
+  <script>try{if(localStorage.getItem('tenantLedgerTheme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -36,22 +37,28 @@
           <p class="eyebrow">Ledger &middot; <span id="todayDate"></span></p>
           <h1>Welcome back, David</h1>
         </div>
-        <p class="saved-indicator" id="savedIndicator">Not saved yet</p>
+        <div class="header-right">
+          <p class="saved-indicator" id="savedIndicator">Not saved yet</p>
+          <button type="button" id="themeToggle" class="ghost-btn">🌙 Dark</button>
+        </div>
       </header>
 
       <!-- Summary stats -->
       <section class="stats">
+        <div class="stat-card hero">
+          <span class="stat-label">Outstanding</span>
+          <span class="stat-value" id="statOutstanding">Ksh 0</span>
+          <span class="stat-sub" id="statOutstandingSub"></span>
+        </div>
         <div class="stat-card">
           <span class="stat-label">Collected (filtered view)</span>
           <span class="stat-value" id="statCollected">Ksh 0</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-label">Outstanding</span>
-          <span class="stat-value" id="statOutstanding">Ksh 0</span>
+          <span class="stat-sub" id="statCollectedSub"></span>
         </div>
         <div class="stat-card">
           <span class="stat-label">Entries shown</span>
           <span class="stat-value" id="statCount">0</span>
+          <span class="stat-sub"></span>
         </div>
       </section>
 

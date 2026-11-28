@@ -44,7 +44,7 @@ let entries = loadEntries();
 let editingId = null;
 let sortState = { key: 'date', dir: 'desc' };
 
-const todayStr = new Date().toISOString().slice(0, 10);
+const todayStr = localDateStr(new Date());
 paymentDate.max = todayStr;
 
 document.getElementById('todayDate').textContent = new Date().toLocaleDateString('en-KE', {
@@ -52,6 +52,37 @@ document.getElementById('todayDate').textContent = new Date().toLocaleDateString
 });
 
 // ---------- helpers ----------
+
+function localDateStr(d) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+}
+
+// Total paid per tenant per month, across ALL entries
+function monthTotals() {
+  const totals = {};
+  entries.forEach(e => {
+    const k = e.name + '|' + monthKey(e.date);
+    totals[k] = (totals[k] || 0) + e.paid;
+  });
+  return totals;
+}
+
+// Each entry gets a running balance for its tenant + month,
+// so two part-payments add up instead of each being judged alone
+function entriesWithBalances() {
+  const sorted = entries.slice().sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    return a.id < b.id ? -1 : 1;
+  });
+  const running = {};
+  return sorted.map(e => {
+    const k = e.name + '|' + monthKey(e.date);
+    running[k] = (running[k] || 0) + e.paid;
+    return { ...e, balance: e.rent - running[k] };
+  });
+}
 
 function monthKey(dateStr) {
   return dateStr ? dateStr.slice(0, 7) : '';
@@ -240,7 +271,7 @@ function logPaymentFor(name) {
 // ---------- filtering & sorting ----------
 
 function getFilteredSortedEntries() {
-  let list = entries.slice();
+  let list = entriesWithBalances();
 
   const search = searchInput.value.trim().toLowerCase();
   if (search) list = list.filter(e => e.name.toLowerCase().includes(search));
@@ -337,25 +368,56 @@ function renderTable() {
 function renderStats() {
   const list = getFilteredSortedEntries();
   const collected = list.reduce((sum, e) => sum + e.paid, 0);
-  const outstanding = list.reduce((sum, e) => sum + Math.max(e.balance, 0), 0);
+  const totals = monthTotals();
+  const seen = new Set();
+  let outstanding = 0;
+  let totalDue = 0;
+  let openBalances = 0;
+  list.forEach(e => {
+    const k = e.name + '|' + monthKey(e.date);
+    if (seen.has(k)) return;
+    seen.add(k);
+    const remaining = Math.max(e.rent - totals[k], 0);
+    outstanding += remaining;
+    totalDue += e.rent;
+    if (remaining > 0) openBalances++;
+  });
 
   document.getElementById('statCollected').textContent = `Ksh ${collected.toLocaleString()}`;
   document.getElementById('statOutstanding').textContent = `Ksh ${outstanding.toLocaleString()}`;
   document.getElementById('statCount').textContent = list.length;
+
+  document.getElementById('statOutstandingSub').textContent = list.length === 0
+    ? ''
+    : openBalances === 0
+      ? 'All clear in this view'
+      : `${openBalances} open balance${openBalances === 1 ? '' : 's'}`;
+  document.getElementById('statCollectedSub').textContent = totalDue > 0
+    ? `of Ksh ${totalDue.toLocaleString()} due`
+    : '';
 }
 
 function renderCharts() {
   const list = getFilteredSortedEntries();
 
-  tenantChart.data.labels = list.map(e => e.name);
-  tenantChart.data.datasets[0].data = list.map(e => e.paid);
+  const paidByTenant = {};
+  list.forEach(e => { paidByTenant[e.name] = (paidByTenant[e.name] || 0) + e.paid; });
+  const tenantNames = Object.keys(paidByTenant);
+  tenantChart.data.labels = tenantNames;
+  tenantChart.data.datasets[0].data = tenantNames.map(n => paidByTenant[n]);
   tenantChart.update();
   document.getElementById('chartEmpty1').classList.toggle('visible', list.length === 0);
 
   const byTenant = {};
+  const monthsSeen = new Set();
   list.forEach(e => {
-    if (!byTenant[e.name]) byTenant[e.name] = { paid: 0, rent: e.rent };
+    if (!byTenant[e.name]) byTenant[e.name] = { paid: 0, rent: 0 };
     byTenant[e.name].paid += e.paid;
+    const mk = e.name + '|' + monthKey(e.date);
+    if (!monthsSeen.has(mk)) {
+      monthsSeen.add(mk);
+      byTenant[e.name].rent += e.rent; // rent due once per month, not once per payment
+    }
   });
   const names = Object.keys(byTenant);
 
@@ -412,23 +474,30 @@ function now() { return new Date(); }
 
 function renderUnpaidTracker() {
   const targetMonth = unpaidMonthSelect.value || monthKeyFromDate(now());
-  const paidNames = new Set(
-    entries.filter(e => monthKey(e.date) === targetMonth).map(e => e.name)
-  );
-  const unpaidNames = Object.keys(tenantRents).filter(n => !paidNames.has(n));
+  const totals = monthTotals();
+  const owing = Object.keys(tenantRents)
+    .map(n => {
+      const paid = totals[n + '|' + targetMonth] || 0;
+      return { name: n, paid, remaining: tenantRents[n] - paid };
+    })
+    .filter(x => x.remaining > 0);
 
   const list = document.getElementById('unpaidList');
-  list.innerHTML = unpaidNames.map(n => `
+  list.innerHTML = owing.map(x => `
     <li>
       <div>
-        <div class="unpaid-name">${escapeHTML(n)}</div>
-        <div class="unpaid-meta">${escapeHTML(tenantUnits[n] || '')} &middot; Ksh ${tenantRents[n].toLocaleString()} due</div>
+        <div class="unpaid-name">${escapeHTML(x.name)}</div>
+        <div class="unpaid-meta">${escapeHTML(tenantUnits[x.name] || '')} &middot; ${
+          x.paid > 0
+            ? `Ksh ${x.paid.toLocaleString()} paid, Ksh ${x.remaining.toLocaleString()} still due`
+            : `Ksh ${x.remaining.toLocaleString()} due`
+        }</div>
       </div>
-      <button class="icon-btn edit log-payment-btn" data-name="${escapeHTML(n)}">Log payment</button>
+      <button class="icon-btn edit log-payment-btn" data-name="${escapeHTML(x.name)}">Log payment</button>
     </li>
   `).join('');
 
-  document.getElementById('unpaidEmptyState').style.display = unpaidNames.length === 0 ? 'block' : 'none';
+  document.getElementById('unpaidEmptyState').style.display = owing.length === 0 ? 'block' : 'none';
 
   list.querySelectorAll('.log-payment-btn').forEach(btn => {
     btn.addEventListener('click', () => logPaymentFor(btn.dataset.name));
@@ -486,7 +555,8 @@ const tenantChart = new Chart(ctx, {
     datasets: [{
       label: 'Amount paid (Ksh)',
       data: [],
-      backgroundColor: '#b8863c'
+      backgroundColor: '#b8863c',
+      borderRadius: 6
     }]
   },
   options: {
@@ -502,8 +572,8 @@ const comparisonChart = new Chart(ctx2, {
   data: {
     labels: [],
     datasets: [
-      { label: 'Collected (Ksh)', data: [], backgroundColor: '#2f6b4f' },
-      { label: 'Rent due (Ksh)', data: [], backgroundColor: '#a23b2e' }
+      { label: 'Collected (Ksh)', data: [], backgroundColor: '#2f6b4f', borderRadius: 6 },
+      { label: 'Rent due (Ksh)', data: [], backgroundColor: '#a23b2e', borderRadius: 6 }
     ]
   },
   options: {
@@ -511,6 +581,53 @@ const comparisonChart = new Chart(ctx2, {
     scales: { y: { beginAtZero: true } }
   }
 });
+
+// ---------- theme (light / dark) ----------
+
+const THEME_KEY = 'tenantLedgerTheme';
+const themeToggle = document.getElementById('themeToggle');
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function styleChart(chart, text, grid) {
+  const o = chart.options;
+  o.scales.x = { ...(o.scales.x || {}), ticks: { color: text }, grid: { color: grid } };
+  o.scales.y = { ...(o.scales.y || {}), beginAtZero: true, ticks: { color: text }, grid: { color: grid } };
+  o.plugins = o.plugins || {};
+  o.plugins.legend = { ...(o.plugins.legend || {}), labels: { color: text } };
+}
+
+function styleCharts() {
+  const text = cssVar('--ink-soft');
+  const grid = cssVar('--rule');
+  styleChart(tenantChart, text, grid);
+  styleChart(comparisonChart, text, grid);
+  tenantChart.data.datasets[0].backgroundColor = cssVar('--gold');
+  comparisonChart.data.datasets[0].backgroundColor = cssVar('--paid');
+  comparisonChart.data.datasets[1].backgroundColor = cssVar('--due');
+  tenantChart.update();
+  comparisonChart.update();
+}
+
+function applyTheme(theme) {
+  if (theme === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+  themeToggle.textContent = theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+  styleCharts();
+}
+
+themeToggle.addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem(THEME_KEY, next); } catch (err) { /* storage blocked, theme just won't be remembered */ }
+  applyTheme(next);
+});
+
+applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 
 // ---------- initial render ----------
 
