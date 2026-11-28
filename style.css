@@ -603,6 +603,7 @@ td.amount {
 
 .chart-holder {
   position: relative;
+  height: 300px;
   margin-top: 14px;
 }
 

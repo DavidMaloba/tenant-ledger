@@ -431,7 +431,11 @@ function renderCharts() {
 function refreshFilteredViews() {
   renderTable();
   renderStats();
-  renderCharts();
+  try {
+    renderCharts();
+  } catch (err) {
+    console.error('Charts failed to update', err);
+  }
   updateSortArrows();
 }
 
@@ -561,6 +565,7 @@ const tenantChart = new Chart(ctx, {
   },
   options: {
     responsive: true,
+    maintainAspectRatio: false,
     plugins: { legend: { display: false } },
     scales: { y: { beginAtZero: true } }
   }
@@ -578,6 +583,7 @@ const comparisonChart = new Chart(ctx2, {
   },
   options: {
     responsive: true,
+    maintainAspectRatio: false,
     scales: { y: { beginAtZero: true } }
   }
 });
@@ -591,24 +597,18 @@ function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-function styleChart(chart, text, grid) {
-  const o = chart.options;
-  o.scales.x = { ...(o.scales.x || {}), ticks: { color: text }, grid: { color: grid } };
-  o.scales.y = { ...(o.scales.y || {}), beginAtZero: true, ticks: { color: text }, grid: { color: grid } };
-  o.plugins = o.plugins || {};
-  o.plugins.legend = { ...(o.plugins.legend || {}), labels: { color: text } };
-}
-
 function styleCharts() {
-  const text = cssVar('--ink-soft');
-  const grid = cssVar('--rule');
-  styleChart(tenantChart, text, grid);
-  styleChart(comparisonChart, text, grid);
-  tenantChart.data.datasets[0].backgroundColor = cssVar('--gold');
-  comparisonChart.data.datasets[0].backgroundColor = cssVar('--paid');
-  comparisonChart.data.datasets[1].backgroundColor = cssVar('--due');
-  tenantChart.update();
-  comparisonChart.update();
+  try {
+    Chart.defaults.color = cssVar('--ink-soft');
+    Chart.defaults.borderColor = cssVar('--rule');
+    tenantChart.data.datasets[0].backgroundColor = cssVar('--gold');
+    comparisonChart.data.datasets[0].backgroundColor = cssVar('--paid');
+    comparisonChart.data.datasets[1].backgroundColor = cssVar('--due');
+    tenantChart.update();
+    comparisonChart.update();
+  } catch (err) {
+    console.warn('Could not restyle charts', err);
+  }
 }
 
 function applyTheme(theme) {
