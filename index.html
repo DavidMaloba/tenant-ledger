@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>Tenant Ledger</title>
   <link rel="stylesheet" href="style.css">
   <script>try{if(localStorage.getItem('tenantLedgerTheme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
@@ -19,10 +19,10 @@
         <h2>Tenant Ledger</h2>
       </div>
       <nav>
-        <a href="#" class="active">Dashboard</a>
-        <a href="#add-tenant">Add Tenant</a>
-        <a href="#records">Records</a>
+        <a href="#top" class="active"><span class="lbl-full">Dashboard</span><span class="lbl-short">Home</span></a>
+        <a href="#add-tenant"><span class="lbl-full">Add Tenant</span><span class="lbl-short">Add</span></a>
         <a href="#unpaid">Unpaid</a>
+        <a href="#records">Records</a>
         <a href="#reports">Reports</a>
       </nav>
       <div class="sidebar-foot">
@@ -32,7 +32,7 @@
 
     <!-- Main content -->
     <main class="main">
-      <header>
+      <header id="top">
         <div>
           <p class="eyebrow">Ledger &middot; <span id="todayDate"></span></p>
           <h1>Welcome back, David</h1>
@@ -143,6 +143,13 @@
           </select>
           <select id="unitFilter">
             <option value="all">All units</option>
+          </select>
+          <select id="sortSelect" class="mobile-only" aria-label="Sort entries">
+            <option value="date:desc">Newest first</option>
+            <option value="date:asc">Oldest first</option>
+            <option value="name:asc">Name A–Z</option>
+            <option value="balance:desc">Highest balance</option>
+            <option value="paid:desc">Highest paid</option>
           </select>
         </div>
 

@@ -339,14 +339,14 @@ function renderTable() {
     const stamp = stampFor(entry);
     const row = tbody.insertRow();
     row.innerHTML = `
-      <td>${escapeHTML(entry.name)}</td>
-      <td>${escapeHTML(entry.unit || '—')}</td>
-      <td class="amount">Ksh ${entry.paid.toLocaleString()}</td>
-      <td class="amount">Ksh ${entry.rent.toLocaleString()}</td>
-      <td class="amount">Ksh ${entry.balance.toLocaleString()}</td>
-      <td><span class="stamp ${stamp.cls}">${stamp.label}</span></td>
-      <td>${entry.date}</td>
-      <td>
+      <td data-label="Name">${escapeHTML(entry.name)}</td>
+      <td data-label="Unit">${escapeHTML(entry.unit || '—')}</td>
+      <td class="amount" data-label="Paid">Ksh ${entry.paid.toLocaleString()}</td>
+      <td class="amount" data-label="Rent">Ksh ${entry.rent.toLocaleString()}</td>
+      <td class="amount" data-label="Balance">Ksh ${entry.balance.toLocaleString()}</td>
+      <td data-label="Status"><span class="stamp ${stamp.cls}">${stamp.label}</span></td>
+      <td data-label="Date">${entry.date}</td>
+      <td class="actions-cell">
         <div class="row-actions">
           <button class="icon-btn edit" data-id="${entry.id}">Edit</button>
           <button class="icon-btn delete" data-id="${entry.id}">Remove</button>
@@ -629,6 +629,44 @@ themeToggle.addEventListener('click', () => {
 
 applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 
+// ---------- phone sort dropdown ----------
+
+const sortSelect = document.getElementById('sortSelect');
+sortSelect.addEventListener('change', () => {
+  const [key, dir] = sortSelect.value.split(':');
+  sortState = { key, dir };
+  renderTable();
+  updateSortArrows();
+});
+
+// ---------- sidebar highlight follows the page ----------
+
+const navLinks = document.querySelectorAll('.sidebar nav a');
+const spyTargets = ['top', 'add-tenant', 'unpaid', 'records', 'reports']
+  .map(id => document.getElementById(id));
+let spyQueued = false;
+
+function updateActiveNav() {
+  spyQueued = false;
+  const probe = window.innerHeight * 0.35;
+  let current = 0;
+  spyTargets.forEach((el, i) => {
+    if (el.getBoundingClientRect().top <= probe) current = i;
+  });
+  const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+  if (atBottom) current = spyTargets.length - 1;
+  navLinks.forEach((a, i) => a.classList.toggle('active', i === current));
+}
+
+function queueNavUpdate() {
+  if (spyQueued) return;
+  spyQueued = true;
+  requestAnimationFrame(updateActiveNav);
+}
+
+window.addEventListener('scroll', queueNavUpdate, { passive: true });
+window.addEventListener('resize', queueNavUpdate);
+
 // ---------- initial render ----------
 
 populateMonthFilterOptions();
@@ -637,3 +675,4 @@ populateUnpaidMonthOptions();
 refreshFilteredViews();
 renderUnpaidTracker();
 updateSavedIndicator(entries.length ? 'Loaded saved data' : 'No saved data yet');
+updateActiveNav();
