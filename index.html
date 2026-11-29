@@ -20,8 +20,8 @@
       </div>
       <nav>
         <a href="#top" class="active"><span class="lbl-full">Dashboard</span><span class="lbl-short">Home</span></a>
-        <a href="#add-payment"><span class="lbl-full">Add Payment</span><span class="lbl-short">Pay</span></a>
         <a href="#unpaid">Unpaid</a>
+        <a href="#add-payment"><span class="lbl-full">Add Payment</span><span class="lbl-short">Pay</span></a>
         <a href="#records">Records</a>
         <a href="#reports">Reports</a>
         <a href="#tenants">Tenants</a>
@@ -44,6 +44,30 @@
         </div>
       </header>
 
+      <!-- First-run welcome (shown only until the first payment is recorded) -->
+      <section class="card welcome" id="welcomeCard" hidden>
+        <h2>Your ledger is ready</h2>
+        <p class="welcome-sub">Two quick steps and this page comes alive.</p>
+        <ol class="welcome-steps">
+          <li>
+            <span class="step-num">1</span>
+            <div class="step-text">
+              <strong id="welcomeTenantsTitle">Check your tenants</strong>
+              <span id="welcomeTenantsText"></span>
+            </div>
+            <a class="ghost-btn" href="#tenants" id="welcomeTenantsBtn">Review tenants</a>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <div class="step-text">
+              <strong>Record the first payment</strong>
+              <span>Pick a tenant, enter what they paid, and you&rsquo;re done.</span>
+            </div>
+            <a class="ghost-btn" href="#add-payment">Record a payment</a>
+          </li>
+        </ol>
+      </section>
+
       <!-- Summary stats -->
       <section class="stats">
         <div class="stat-card hero">
@@ -61,6 +85,16 @@
           <span class="stat-value" id="statCount">0</span>
           <span class="stat-sub"></span>
         </div>
+      </section>
+
+      <!-- Unpaid tracker -->
+      <section class="card" id="unpaid">
+        <div class="card-head">
+          <h2>Unpaid tracker</h2>
+          <select id="unpaidMonth"></select>
+        </div>
+        <ul class="unpaid-list" id="unpaidList"></ul>
+        <p class="empty-state" id="unpaidEmptyState">Every tenant has paid for this month. Ledger's clean.</p>
       </section>
 
       <!-- Add / Edit Tenant Form -->
@@ -104,16 +138,6 @@
             <button type="button" id="cancelEditBtn" class="ghost-btn" hidden>Cancel edit</button>
           </div>
         </form>
-      </section>
-
-      <!-- Unpaid tracker -->
-      <section class="card" id="unpaid">
-        <div class="card-head">
-          <h2>Unpaid tracker</h2>
-          <select id="unpaidMonth"></select>
-        </div>
-        <ul class="unpaid-list" id="unpaidList"></ul>
-        <p class="empty-state" id="unpaidEmptyState">Every tenant has paid for this month. Ledger's clean.</p>
       </section>
 
       <!-- Tenant Table -->

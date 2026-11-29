@@ -152,6 +152,75 @@ body {
   color: #fff;
 }
 
+.welcome[hidden] {
+  display: none;
+}
+
+.welcome {
+  border-left: 3px solid var(--gold);
+}
+
+.welcome-sub {
+  color: var(--ink-soft);
+  font-size: 14px;
+  margin: 4px 0 18px;
+}
+
+.welcome-steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.welcome-steps li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--stripe);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.step-num {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.step-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.step-text strong {
+  font-size: 14px;
+}
+
+.step-text span {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+a.ghost-btn {
+  display: inline-block;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 .sub-head {
   font-family: var(--font-display);
   font-weight: 600;
@@ -884,5 +953,14 @@ section[id], header[id] {
 
   .chart-holder {
     height: 240px;
+  }
+
+  .welcome-steps li {
+    flex-wrap: wrap;
+  }
+  .welcome-steps li .ghost-btn {
+    width: 100%;
+    text-align: center;
+    padding: 12px;
   }
 }

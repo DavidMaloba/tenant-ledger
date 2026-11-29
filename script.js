@@ -397,7 +397,11 @@ function renderTable() {
     `;
   });
 
-  document.getElementById('emptyState').style.display = list.length === 0 ? 'block' : 'none';
+  const emptyEl = document.getElementById('emptyState');
+  emptyEl.textContent = entries.length === 0
+    ? 'No payments recorded yet. Your first one will appear here.'
+    : 'No entries match this view. Add or adjust your filters above.';
+  emptyEl.style.display = list.length === 0 ? 'block' : 'none';
 
   tbody.querySelectorAll('.icon-btn.edit').forEach(btn => {
     btn.addEventListener('click', () => startEdit(btn.dataset.id));
@@ -589,7 +593,22 @@ document.getElementById('exportBtn').addEventListener('click', exportCSV);
 
 // ---------- data change orchestration ----------
 
+function renderWelcome() {
+  const card = document.getElementById('welcomeCard');
+  card.hidden = entries.length > 0;
+  if (entries.length > 0) return;
+  const count = Object.keys(tenantRents).length;
+  document.getElementById('welcomeTenantsTitle').textContent =
+    count === 0 ? 'Add your first tenant' : 'Check your tenants';
+  document.getElementById('welcomeTenantsText').textContent = count === 0
+    ? 'Add a name, unit and monthly rent so you can record payments.'
+    : `${count} tenant${count === 1 ? '' : 's'} set up. Add, edit or remove them any time.`;
+  document.getElementById('welcomeTenantsBtn').textContent =
+    count === 0 ? 'Add a tenant' : 'Review tenants';
+}
+
 function onDataChanged() {
+  renderWelcome();
   populateTenantSelect();
   renderTenantsList();
   populateMonthFilterOptions();
@@ -876,7 +895,7 @@ sortSelect.addEventListener('change', () => {
 // ---------- sidebar highlight follows the page ----------
 
 const navLinks = document.querySelectorAll('.sidebar nav a');
-const spyTargets = ['top', 'add-payment', 'unpaid', 'records', 'reports', 'tenants']
+const spyTargets = ['top', 'unpaid', 'add-payment', 'records', 'reports', 'tenants']
   .map(id => document.getElementById(id));
 let spyQueued = false;
 
@@ -903,6 +922,7 @@ window.addEventListener('resize', queueNavUpdate);
 
 // ---------- initial render ----------
 
+renderWelcome();
 populateTenantSelect();
 renderTenantsList();
 populateMonthFilterOptions();
@@ -910,5 +930,9 @@ populateUnitFilterOptions();
 populateUnpaidMonthOptions();
 refreshFilteredViews();
 renderUnpaidTracker();
-updateSavedIndicator(entries.length ? 'Loaded saved data' : 'No saved data yet');
+if (entries.length) {
+  updateSavedIndicator('Loaded saved data');
+} else {
+  document.getElementById('savedIndicator').textContent = 'Nothing saved yet';
+}
 updateActiveNav();
