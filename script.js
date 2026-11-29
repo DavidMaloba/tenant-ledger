@@ -46,13 +46,13 @@ function loadTenants() {
       if (Array.isArray(parsed)) {
         return parsed
           .filter(t => t && typeof t.name === 'string' && typeof t.rent === 'number')
-          .map(t => ({ water: 0, deposit: 0, moveIn: '', ...t }));
+          .map(t => ({ water: 0, deposit: 0, electricity: 0, moveIn: '', ...t }));
       }
     }
   } catch (err) {
     console.warn('Could not read saved tenants, using the starting list.', err);
   }
-  const seeded = DEFAULT_TENANTS.map(t => ({ water: 0, deposit: 0, moveIn: '', ...t }));
+  const seeded = DEFAULT_TENANTS.map(t => ({ water: 0, deposit: 0, electricity: 0, moveIn: '', ...t }));
   try { localStorage.setItem(TENANTS_KEY, JSON.stringify(seeded)); } catch (err) { /* ignore */ }
   return seeded;
 }
@@ -146,7 +146,7 @@ function defaultCharge(name, month) {
   return {
     rent: t.rent,
     water: t.water || 0,
-    electricity: 0,
+    electricity: depositMonth ? (t.electricity || 0) : 0,
     deposit: depositMonth ? (t.deposit || 0) : 0
   };
 }
@@ -698,8 +698,6 @@ function populateUnpaidMonthOptions() {
 
 function now() { return new Date(); }
 
-let editingBillKey = null;
-
 function billedTenants(month) {
   return sortedTenants().filter(t => t.active && (!t.moveIn || monthKey(t.moveIn) <= month));
 }
@@ -731,14 +729,6 @@ function renderUnpaidTracker() {
       : paid > 0 ? `${money(paid)} paid, ${money(remaining)} still due`
       : `${money(remaining)} due`;
 
-    const key = chargeKey(t.name, month);
-    const editor = editingBillKey === key ? `
-      <div class="bill-editor">
-        <input type="number" min="0" step="1" inputmode="numeric" placeholder="Electricity bill (Ksh)" value="${c.electricity || ''}">
-        <button class="icon-btn edit" data-act="save-elec">Save</button>
-        <button class="icon-btn" data-act="cancel-elec">Cancel</button>
-      </div>` : '';
-
     return `
     <li class="bill-row ${remaining <= 0 ? 'is-paid' : ''}" data-name="${escapeHTML(t.name)}" data-month="${month}">
       <div class="bill-main">
@@ -746,11 +736,7 @@ function renderUnpaidTracker() {
         <div class="unpaid-meta">${escapeHTML(t.unit)} &middot; ${parts.join(' &middot; ')}</div>
         <div class="unpaid-meta">${status}</div>
       </div>
-      <div class="row-actions">
-        ${remaining > 0 ? '<button class="icon-btn edit" data-act="log">Log payment</button>' : ''}
-        <button class="icon-btn" data-act="elec">${c.electricity ? 'Edit electricity' : 'Add electricity'}</button>
-      </div>
-      ${editor}
+      ${remaining > 0 ? '<div class="row-actions"><button class="icon-btn edit" data-act="log">Log payment</button></div>' : ''}
     </li>`;
   }).join('');
 
@@ -763,36 +749,9 @@ function renderUnpaidTracker() {
 
 function handleBillAction(e) {
   const btn = e.target.closest('button[data-act]');
-  if (!btn) return;
+  if (!btn || btn.dataset.act !== 'log') return;
   const li = btn.closest('li');
-  const name = li.dataset.name;
-  const month = li.dataset.month;
-  const key = chargeKey(name, month);
-
-  if (btn.dataset.act === 'log') {
-    logPaymentFor(name, month);
-  } else if (btn.dataset.act === 'elec') {
-    editingBillKey = key;
-    renderUnpaidTracker();
-    const input = document.querySelector('#unpaidList .bill-editor input');
-    if (input) input.focus();
-  } else if (btn.dataset.act === 'cancel-elec') {
-    editingBillKey = null;
-    renderUnpaidTracker();
-  } else if (btn.dataset.act === 'save-elec') {
-    const input = li.querySelector('.bill-editor input');
-    const raw = input.value.trim();
-    const amount = raw === '' ? 0 : parseFloat(raw);
-    if (isNaN(amount) || amount < 0) {
-      alert('Enter the electricity amount in Ksh (0 or more).');
-      return;
-    }
-    ensureCharge(name, month).electricity = Math.round(amount);
-    saveCharges();
-    updateSavedIndicator('Saved');
-    editingBillKey = null;
-    onDataChanged();
-  }
+  logPaymentFor(li.dataset.name, li.dataset.month);
 }
 
 document.getElementById('unpaidList').addEventListener('click', handleBillAction);
@@ -944,6 +903,7 @@ const tRent = document.getElementById('tRent');
 const tMoveIn = document.getElementById('tMoveIn');
 const tWater = document.getElementById('tWater');
 const tDeposit = document.getElementById('tDeposit');
+const tElectricity = document.getElementById('tElectricity');
 const tSubmit = document.getElementById('tSubmit');
 const tCancel = document.getElementById('tCancel');
 const tenantFormTitle = document.getElementById('tenantFormTitle');
@@ -986,18 +946,21 @@ function populateTenantSelect() {
 }
 
 function tenantRow(t, buttons) {
-  const extras = [];
-  if (t.water) extras.push(`Water ${money(t.water)}`);
-  if (t.deposit) extras.push(`Deposit ${money(t.deposit)}`);
+  const monthly = [`${money(t.rent)} rent`];
+  if (t.water) monthly.push(`${money(t.water)} water`);
+  const moveInCosts = [];
+  if (t.deposit) moveInCosts.push(`Deposit ${money(t.deposit)}`);
+  if (t.electricity) moveInCosts.push(`Electricity ${money(t.electricity)}`);
   const moved = t.moveIn
-    ? `<div class="unpaid-meta">Moved in ${new Date(t.moveIn + 'T00:00:00').toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}</div>`
+    ? `Moved in ${new Date(t.moveIn + 'T00:00:00').toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}`
     : '';
+  const line3 = [moved, moveInCosts.length ? 'Paid once: ' + moveInCosts.join(' + ') : ''].filter(Boolean).join(' &middot; ');
   return `
     <li>
       <div>
         <div class="unpaid-name">${escapeHTML(t.name)}</div>
-        <div class="unpaid-meta">${escapeHTML(t.unit)} &middot; ${money(t.rent)} / month${extras.map(x => ' &middot; ' + x).join('')}</div>
-        ${moved}
+        <div class="unpaid-meta">${escapeHTML(t.unit)} &middot; Every month: ${monthly.join(' + ')}</div>
+        ${line3 ? `<div class="unpaid-meta">${line3}</div>` : ''}
       </div>
       <div class="row-actions">${buttons}</div>
     </li>`;
@@ -1053,6 +1016,7 @@ function handleTenantAction(e) {
     tRent.value = t.rent;
     tWater.value = t.water || '';
     tDeposit.value = t.deposit || '';
+    tElectricity.value = t.electricity || '';
     tMoveIn.value = t.moveIn || '';
     tSubmit.textContent = 'Update tenant';
     tenantFormTitle.textContent = 'Edit tenant';
@@ -1098,10 +1062,12 @@ tenantForm.addEventListener('submit', function (e) {
 
   const water = tWater.value.trim() === '' ? 0 : parseFloat(tWater.value);
   const deposit = tDeposit.value.trim() === '' ? 0 : parseFloat(tDeposit.value);
+  const electricity = tElectricity.value.trim() === '' ? 0 : parseFloat(tElectricity.value);
   const moveIn = tMoveIn.value;
   if (isNaN(water) || water < 0) { showTenantError('Water should be 0 or more.'); return; }
   if (isNaN(deposit) || deposit < 0) { showTenantError('Deposit should be 0 or more.'); return; }
-  if (deposit > 0 && !moveIn) { showTenantError('Add the move-in date so the app knows which month the deposit is for.'); return; }
+  if (isNaN(electricity) || electricity < 0) { showTenantError('Electricity should be 0 or more.'); return; }
+  if ((deposit > 0 || electricity > 0) && !moveIn) { showTenantError('Add the move-in date so the app knows which month the deposit and electricity are for.'); return; }
 
   const sameName = tenants.find(t => t.name.toLowerCase() === name.toLowerCase() && t.id !== editingTenantId);
   if (sameName) {
@@ -1125,6 +1091,7 @@ tenantForm.addEventListener('submit', function (e) {
       t.rent = rent;
       t.water = water;
       t.deposit = deposit;
+      t.electricity = electricity;
       t.moveIn = moveIn;
       if (oldName !== name) {
         // keep their payment history attached to the new name
@@ -1141,7 +1108,7 @@ tenantForm.addEventListener('submit', function (e) {
     }
     exitTenantEdit();
   } else {
-    tenants.push({ id: 't' + Date.now(), name, unit, rent, water, deposit, moveIn, active: true });
+    tenants.push({ id: 't' + Date.now(), name, unit, rent, water, deposit, electricity, moveIn, active: true });
   }
 
   resetTenantForm();

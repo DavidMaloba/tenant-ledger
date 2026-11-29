@@ -669,6 +669,7 @@ td[data-label="For"] {
 }
 
 .icon-btn {
+  white-space: nowrap;
   background: none;
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
