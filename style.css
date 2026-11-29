@@ -221,6 +221,65 @@ a.ghost-btn {
   white-space: nowrap;
 }
 
+.field-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.field-hint:empty {
+  display: none;
+}
+
+.bill-row.is-paid {
+  opacity: 0.8;
+}
+
+.bill-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.unpaid-name .stamp {
+  margin-left: 8px;
+  padding: 3px 9px;
+  font-size: 10px;
+  vertical-align: middle;
+}
+
+.bill-row .row-actions {
+  flex-wrap: wrap;
+}
+
+.bill-editor {
+  flex-basis: 100%;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.bill-editor input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+}
+
+.bill-editor input:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(184, 134, 60, 0.18);
+}
+
 .sub-head {
   font-family: var(--font-display);
   font-weight: 600;
@@ -598,7 +657,8 @@ td.amount {
   white-space: nowrap;
 }
 
-td[data-label="Date"] {
+td[data-label="Date"],
+td[data-label="For"] {
   white-space: nowrap;
 }
 
@@ -915,8 +975,14 @@ section[id], header[id] {
     font-size: 12px;
     color: var(--ink-soft);
   }
+  td[data-label="For"] {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
   td[data-label="Date"] {
-    grid-column: 2 / 4;
+    grid-column: 3;
     grid-row: 2;
     text-align: right;
     font-size: 12px;
@@ -953,6 +1019,18 @@ section[id], header[id] {
 
   .chart-holder {
     height: 240px;
+  }
+
+  /* Bills: details on top, buttons underneath */
+  .bill-row .bill-main {
+    flex: 1 1 100%;
+  }
+  .bill-row .row-actions {
+    flex: 1 1 100%;
+  }
+  .bill-row .row-actions .icon-btn {
+    flex: 1;
+    padding: 11px 8px;
   }
 
   .welcome-steps li {

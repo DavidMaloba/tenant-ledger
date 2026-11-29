@@ -14,6 +14,8 @@ const statusFilter = document.getElementById('statusFilter');
 const monthFilter = document.getElementById('monthFilter');
 const unitFilter = document.getElementById('unitFilter');
 const unpaidMonthSelect = document.getElementById('unpaidMonth');
+const forMonth = document.getElementById('forMonth');
+const dueBreakdown = document.getElementById('dueBreakdown');
 
 const STORAGE_KEY = 'tenantLedgerEntries';
 
@@ -42,13 +44,15 @@ function loadTenants() {
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed.filter(t => t && typeof t.name === 'string' && typeof t.rent === 'number');
+        return parsed
+          .filter(t => t && typeof t.name === 'string' && typeof t.rent === 'number')
+          .map(t => ({ water: 0, deposit: 0, moveIn: '', ...t }));
       }
     }
   } catch (err) {
     console.warn('Could not read saved tenants, using the starting list.', err);
   }
-  const seeded = DEFAULT_TENANTS.map(t => ({ ...t }));
+  const seeded = DEFAULT_TENANTS.map(t => ({ water: 0, deposit: 0, moveIn: '', ...t }));
   try { localStorage.setItem(TENANTS_KEY, JSON.stringify(seeded)); } catch (err) { /* ignore */ }
   return seeded;
 }
@@ -75,7 +79,31 @@ function rebuildTenantMaps() {
 let tenants = loadTenants();
 rebuildTenantMaps();
 
+// ---------- monthly charges (rent + water + electricity + deposit) ----------
+// A tenant's bill for a month is saved the first time something touches it
+// (a payment, or an electricity amount). After that, changing the tenant's rent
+// or water later does not rewrite old months.
+
+const CHARGES_KEY = 'tenantLedgerCharges';
+
+function loadCharges() {
+  try {
+    const raw = localStorage.getItem(CHARGES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    console.warn('Could not read saved charges, starting fresh.', err);
+    return {};
+  }
+}
+
+function saveCharges() {
+  localStorage.setItem(CHARGES_KEY, JSON.stringify(charges));
+}
+
+let charges = loadCharges();
 let entries = loadEntries();
+migrateCharges();
 let editingId = null;
 let sortState = { key: 'date', dir: 'desc' };
 
@@ -94,11 +122,74 @@ function localDateStr(d) {
     String(d.getDate()).padStart(2, '0');
 }
 
+function money(n) {
+  return 'Ksh ' + Number(n).toLocaleString();
+}
+
+// Which month a payment counts towards (falls back to the payment date for older entries)
+function entryMonth(e) {
+  return e.forMonth || monthKey(e.date);
+}
+
+function chargeKey(name, month) {
+  return name + '|' + month;
+}
+
+function tenantByName(name) {
+  return tenants.find(t => t.name === name);
+}
+
+function defaultCharge(name, month) {
+  const t = tenantByName(name);
+  if (!t) return { rent: 0, water: 0, electricity: 0, deposit: 0 };
+  const depositMonth = t.moveIn && monthKey(t.moveIn) === month;
+  return {
+    rent: t.rent,
+    water: t.water || 0,
+    electricity: 0,
+    deposit: depositMonth ? (t.deposit || 0) : 0
+  };
+}
+
+function chargeFor(name, month, fallbackRent) {
+  const saved = charges[chargeKey(name, month)];
+  if (saved) return saved;
+  const t = tenantByName(name);
+  if (t && t.active) return defaultCharge(name, month);
+  return { rent: fallbackRent || 0, water: 0, electricity: 0, deposit: 0 };
+}
+
+function chargeTotal(c) {
+  return (c.rent || 0) + (c.water || 0) + (c.electricity || 0) + (c.deposit || 0);
+}
+
+function ensureCharge(name, month, fallbackRent) {
+  const k = chargeKey(name, month);
+  if (!charges[k]) {
+    charges[k] = { ...chargeFor(name, month, fallbackRent) };
+    saveCharges();
+  }
+  return charges[k];
+}
+
+// Older payments (before water/electricity existed) were rent-only: keep them exactly as they were
+function migrateCharges() {
+  let changed = false;
+  entries.forEach(e => {
+    const k = chargeKey(e.name, entryMonth(e));
+    if (!charges[k]) {
+      charges[k] = { rent: e.rent || 0, water: 0, electricity: 0, deposit: 0 };
+      changed = true;
+    }
+  });
+  if (changed) saveCharges();
+}
+
 // Total paid per tenant per month, across ALL entries
 function monthTotals() {
   const totals = {};
   entries.forEach(e => {
-    const k = e.name + '|' + monthKey(e.date);
+    const k = chargeKey(e.name, entryMonth(e));
     totals[k] = (totals[k] || 0) + e.paid;
   });
   return totals;
@@ -113,9 +204,11 @@ function entriesWithBalances() {
   });
   const running = {};
   return sorted.map(e => {
-    const k = e.name + '|' + monthKey(e.date);
+    const month = entryMonth(e);
+    const k = chargeKey(e.name, month);
     running[k] = (running[k] || 0) + e.paid;
-    return { ...e, balance: e.rent - running[k] };
+    const due = chargeTotal(chargeFor(e.name, month, e.rent));
+    return { ...e, due, balance: due - running[k] };
   });
 }
 
@@ -125,6 +218,11 @@ function monthKey(dateStr) {
 
 function monthKeyFromDate(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+
+function formatMonthShort(key) {
+  const [y, m] = key.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-KE', { month: 'short', year: 'numeric' });
 }
 
 function formatMonthLabel(key) {
@@ -180,9 +278,78 @@ function updateSavedIndicator(msg) {
 // ---------- tenant select behaviour ----------
 
 tenantSelect.addEventListener('change', function () {
-  const rent = tenantRents[this.value] || '';
   unitField.value = tenantUnits[this.value] || '';
-  monthlyRent.value = rent;
+  updateDueDisplay();
+});
+
+// ---------- "paying for" month + amount due ----------
+
+let forMonthTouched = false;
+
+function populateForMonthSelect(selected) {
+  const base = new Date();
+  const months = [];
+  for (let i = -1; i < 6; i++) {
+    months.push(monthKeyFromDate(new Date(base.getFullYear(), base.getMonth() - i, 1)));
+  }
+  const want = selected || monthKeyFromDate(base);
+  if (!months.includes(want)) {
+    months.push(want);
+    months.sort().reverse();
+  }
+  forMonth.innerHTML = months.map(m =>
+    `<option value="${m}"${m === want ? ' selected' : ''}>${formatMonthLabel(m)}</option>`).join('');
+  forMonth.value = want;
+}
+
+function updateDueDisplay() {
+  const name = tenantSelect.value;
+  const month = forMonth.value;
+  if (!name || !month) {
+    monthlyRent.value = '';
+    dueBreakdown.textContent = '';
+    return;
+  }
+  const editing = editingId ? entries.find(e => e.id === editingId) : null;
+  const c = chargeFor(name, month, editing ? editing.rent : 0);
+  const total = chargeTotal(c);
+  monthlyRent.value = total;
+
+  const parts = [`Rent ${money(c.rent)}`];
+  if (c.water) parts.push(`Water ${money(c.water)}`);
+  if (c.electricity) parts.push(`Electricity ${money(c.electricity)}`);
+  if (c.deposit) parts.push(`Deposit ${money(c.deposit)}`);
+  let text = parts.join(' + ');
+
+  const alreadyPaid = entries
+    .filter(e => e.name === name && entryMonth(e) === month && e.id !== editingId)
+    .reduce((sum, e) => sum + e.paid, 0);
+  if (alreadyPaid > 0) text += ` \u00b7 already paid ${money(alreadyPaid)}`;
+
+  const t = tenantByName(name);
+  if (t && t.moveIn && monthKey(t.moveIn) > month) text += ' \u00b7 note: moved in after this month';
+  dueBreakdown.textContent = text;
+}
+
+function resetPaymentForm() {
+  form.reset();
+  unitField.value = '';
+  monthlyRent.value = '';
+  forMonthTouched = false;
+  populateForMonthSelect();
+  updateDueDisplay();
+}
+
+forMonth.addEventListener('change', () => {
+  forMonthTouched = true;
+  updateDueDisplay();
+});
+
+paymentDate.addEventListener('change', () => {
+  if (!forMonthTouched && paymentDate.value) {
+    populateForMonthSelect(monthKey(paymentDate.value));
+    updateDueDisplay();
+  }
 });
 
 // ---------- form submit (add or edit) ----------
@@ -194,8 +361,10 @@ form.addEventListener('submit', function (e) {
   const name = tenantSelect.value;
   const paidRaw = amountPaid.value;
   const paid = parseFloat(paidRaw);
-  const rent = parseFloat(monthlyRent.value) || 0;
   const date = paymentDate.value;
+  const month = forMonth.value || monthKey(paymentDate.value);
+  const charge = chargeFor(name, month, parseFloat(monthlyRent.value) || 0);
+  const rent = charge.rent;
 
   if (!name) {
     showFormError('Please select a tenant.');
@@ -224,10 +393,13 @@ form.addEventListener('submit', function (e) {
     name,
     paid,
     rent,
-    balance: rent - paid,
+    balance: chargeTotal(charge) - paid,
     date,
+    forMonth: month,
     unit: unitField.value || tenantUnits[name] || ''
   };
+
+  ensureCharge(name, month, rent);
 
   if (editingId) {
     const idx = entries.findIndex(en => en.id === editingId);
@@ -240,17 +412,13 @@ form.addEventListener('submit', function (e) {
   saveEntries();
   onDataChanged();
 
-  form.reset();
-  unitField.value = '';
-  monthlyRent.value = '';
+  resetPaymentForm();
 });
 
 cancelEditBtn.addEventListener('click', function () {
   exitEditMode();
   populateTenantSelect();
-  form.reset();
-  unitField.value = '';
-  monthlyRent.value = '';
+  resetPaymentForm();
   clearFormError();
 });
 
@@ -267,9 +435,11 @@ function startEdit(id) {
   }
   tenantSelect.value = entry.name;
   unitField.value = entry.unit || tenantUnits[entry.name] || '';
-  monthlyRent.value = entry.rent;
   amountPaid.value = entry.paid;
   paymentDate.value = entry.date;
+  populateForMonthSelect(entryMonth(entry));
+  forMonthTouched = true;
+  updateDueDisplay();
 
   submitBtn.textContent = 'Update payment';
   formTitle.textContent = 'Edit payment';
@@ -295,17 +465,20 @@ function deleteEntry(id) {
   entries = entries.filter(en => en.id !== id);
   if (editingId === id) {
     exitEditMode();
-    form.reset();
+    resetPaymentForm();
   }
   saveEntries();
   updateSavedIndicator('Entry removed');
   onDataChanged();
 }
 
-function logPaymentFor(name) {
+function logPaymentFor(name, month) {
   tenantSelect.value = name;
-  tenantSelect.dispatchEvent(new Event('change'));
+  unitField.value = tenantUnits[name] || '';
   paymentDate.value = todayStr;
+  populateForMonthSelect(month || monthKeyFromDate(new Date()));
+  forMonthTouched = true;
+  updateDueDisplay();
   document.getElementById('add-payment').scrollIntoView({ behavior: 'smooth', block: 'start' });
   amountPaid.focus();
 }
@@ -322,7 +495,7 @@ function getFilteredSortedEntries() {
   if (status !== 'all') list = list.filter(e => stampFor(e).cls === status);
 
   const month = monthFilter.value;
-  if (month !== 'all') list = list.filter(e => monthKey(e.date) === month);
+  if (month !== 'all') list = list.filter(e => entryMonth(e) === month);
 
   const unit = unitFilter.value;
   if (unit !== 'all') list = list.filter(e => e.unit === unit);
@@ -384,9 +557,10 @@ function renderTable() {
       <td data-label="Name">${escapeHTML(entry.name)}</td>
       <td data-label="Unit">${escapeHTML(entry.unit || '—')}</td>
       <td class="amount" data-label="Paid">Ksh ${entry.paid.toLocaleString()}</td>
-      <td class="amount" data-label="Rent">Ksh ${entry.rent.toLocaleString()}</td>
+      <td class="amount" data-label="Due">Ksh ${entry.due.toLocaleString()}</td>
       <td class="amount" data-label="Balance">Ksh ${entry.balance.toLocaleString()}</td>
       <td data-label="Status"><span class="stamp ${stamp.cls}">${stamp.label}</span></td>
+      <td data-label="For">${formatMonthShort(entryMonth(entry))}</td>
       <td data-label="Date">${entry.date}</td>
       <td class="actions-cell">
         <div class="row-actions">
@@ -420,12 +594,12 @@ function renderStats() {
   let totalDue = 0;
   let openBalances = 0;
   list.forEach(e => {
-    const k = e.name + '|' + monthKey(e.date);
+    const k = chargeKey(e.name, entryMonth(e));
     if (seen.has(k)) return;
     seen.add(k);
-    const remaining = Math.max(e.rent - totals[k], 0);
+    const remaining = Math.max(e.due - totals[k], 0);
     outstanding += remaining;
-    totalDue += e.rent;
+    totalDue += e.due;
     if (remaining > 0) openBalances++;
   });
 
@@ -459,10 +633,10 @@ function renderCharts() {
   list.forEach(e => {
     if (!byTenant[e.name]) byTenant[e.name] = { paid: 0, rent: 0 };
     byTenant[e.name].paid += e.paid;
-    const mk = e.name + '|' + monthKey(e.date);
+    const mk = chargeKey(e.name, entryMonth(e));
     if (!monthsSeen.has(mk)) {
       monthsSeen.add(mk);
-      byTenant[e.name].rent += e.rent; // rent due once per month, not once per payment
+      byTenant[e.name].rent += e.due; // amount due counted once per month, not once per payment
     }
   });
   const names = Object.keys(byTenant);
@@ -489,7 +663,7 @@ function refreshFilteredViews() {
 
 function populateMonthFilterOptions() {
   const current = monthFilter.value;
-  const months = Array.from(new Set(entries.map(e => monthKey(e.date)))).sort().reverse();
+  const months = Array.from(new Set(entries.map(e => entryMonth(e)))).sort().reverse();
   monthFilter.innerHTML = '<option value="all">All months</option>' +
     months.map(m => `<option value="${m}">${formatMonthLabel(m)}</option>`).join('');
   monthFilter.value = months.includes(current) ? current : 'all';
@@ -511,7 +685,7 @@ function getUnpaidMonthOptionsList() {
   for (let i = 0; i < 6; i++) {
     set.add(monthKeyFromDate(new Date(now.getFullYear(), now.getMonth() - i, 1)));
   }
-  entries.forEach(e => set.add(monthKey(e.date)));
+  entries.forEach(e => set.add(entryMonth(e)));
   return Array.from(set).sort().reverse();
 }
 
@@ -524,41 +698,104 @@ function populateUnpaidMonthOptions() {
 
 function now() { return new Date(); }
 
+let editingBillKey = null;
+
+function billedTenants(month) {
+  return sortedTenants().filter(t => t.active && (!t.moveIn || monthKey(t.moveIn) <= month));
+}
+
 function renderUnpaidTracker() {
-  const targetMonth = unpaidMonthSelect.value || monthKeyFromDate(now());
+  const month = unpaidMonthSelect.value || monthKeyFromDate(now());
   const totals = monthTotals();
-  const owing = Object.keys(tenantRents)
-    .map(n => {
-      const paid = totals[n + '|' + targetMonth] || 0;
-      return { name: n, paid, remaining: tenantRents[n] - paid };
-    })
-    .filter(x => x.remaining > 0);
+
+  const rows = billedTenants(month).map(t => {
+    const c = chargeFor(t.name, month);
+    const due = chargeTotal(c);
+    const paid = totals[chargeKey(t.name, month)] || 0;
+    return { t, c, due, paid, remaining: due - paid };
+  });
+  rows.sort((a, b) => (b.remaining > 0) - (a.remaining > 0)); // who still owes comes first
 
   const list = document.getElementById('unpaidList');
-  list.innerHTML = owing.map(x => `
-    <li>
-      <div>
-        <div class="unpaid-name">${escapeHTML(x.name)}</div>
-        <div class="unpaid-meta">${escapeHTML(tenantUnits[x.name] || '')} &middot; ${
-          x.paid > 0
-            ? `Ksh ${x.paid.toLocaleString()} paid, Ksh ${x.remaining.toLocaleString()} still due`
-            : `Ksh ${x.remaining.toLocaleString()} due`
-        }</div>
+  list.innerHTML = rows.map(r => {
+    const { t, c, due, paid, remaining } = r;
+    const parts = [`Rent ${money(c.rent)}`];
+    if (c.water) parts.push(`Water ${money(c.water)}`);
+    if (c.electricity) parts.push(`Electricity ${money(c.electricity)}`);
+    if (c.deposit) parts.push(`Deposit ${money(c.deposit)}`);
+
+    const stamp = remaining <= 0 ? { label: 'Paid', cls: 'paid' }
+      : paid > 0 ? { label: 'Partial', cls: 'partial' }
+      : { label: 'Due', cls: 'due' };
+    const status = remaining <= 0 ? `${money(paid)} paid in full`
+      : paid > 0 ? `${money(paid)} paid, ${money(remaining)} still due`
+      : `${money(remaining)} due`;
+
+    const key = chargeKey(t.name, month);
+    const editor = editingBillKey === key ? `
+      <div class="bill-editor">
+        <input type="number" min="0" step="1" inputmode="numeric" placeholder="Electricity bill (Ksh)" value="${c.electricity || ''}">
+        <button class="icon-btn edit" data-act="save-elec">Save</button>
+        <button class="icon-btn" data-act="cancel-elec">Cancel</button>
+      </div>` : '';
+
+    return `
+    <li class="bill-row ${remaining <= 0 ? 'is-paid' : ''}" data-name="${escapeHTML(t.name)}" data-month="${month}">
+      <div class="bill-main">
+        <div class="unpaid-name">${escapeHTML(t.name)} <span class="stamp ${stamp.cls}">${stamp.label}</span></div>
+        <div class="unpaid-meta">${escapeHTML(t.unit)} &middot; ${parts.join(' &middot; ')}</div>
+        <div class="unpaid-meta">${status}</div>
       </div>
-      <button class="icon-btn edit log-payment-btn" data-name="${escapeHTML(x.name)}">Log payment</button>
-    </li>
-  `).join('');
+      <div class="row-actions">
+        ${remaining > 0 ? '<button class="icon-btn edit" data-act="log">Log payment</button>' : ''}
+        <button class="icon-btn" data-act="elec">${c.electricity ? 'Edit electricity' : 'Add electricity'}</button>
+      </div>
+      ${editor}
+    </li>`;
+  }).join('');
 
   const unpaidEmpty = document.getElementById('unpaidEmptyState');
   unpaidEmpty.textContent = Object.keys(tenantRents).length === 0
     ? 'No tenants yet. Add one in the Tenants section.'
-    : "Every tenant has paid for this month. Ledger's clean.";
-  unpaidEmpty.style.display = owing.length === 0 ? 'block' : 'none';
-
-  list.querySelectorAll('.log-payment-btn').forEach(btn => {
-    btn.addEventListener('click', () => logPaymentFor(btn.dataset.name));
-  });
+    : 'No tenants were living here yet in this month.';
+  unpaidEmpty.style.display = rows.length === 0 ? 'block' : 'none';
 }
+
+function handleBillAction(e) {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const li = btn.closest('li');
+  const name = li.dataset.name;
+  const month = li.dataset.month;
+  const key = chargeKey(name, month);
+
+  if (btn.dataset.act === 'log') {
+    logPaymentFor(name, month);
+  } else if (btn.dataset.act === 'elec') {
+    editingBillKey = key;
+    renderUnpaidTracker();
+    const input = document.querySelector('#unpaidList .bill-editor input');
+    if (input) input.focus();
+  } else if (btn.dataset.act === 'cancel-elec') {
+    editingBillKey = null;
+    renderUnpaidTracker();
+  } else if (btn.dataset.act === 'save-elec') {
+    const input = li.querySelector('.bill-editor input');
+    const raw = input.value.trim();
+    const amount = raw === '' ? 0 : parseFloat(raw);
+    if (isNaN(amount) || amount < 0) {
+      alert('Enter the electricity amount in Ksh (0 or more).');
+      return;
+    }
+    ensureCharge(name, month).electricity = Math.round(amount);
+    saveCharges();
+    updateSavedIndicator('Saved');
+    editingBillKey = null;
+    onDataChanged();
+  }
+}
+
+document.getElementById('unpaidList').addEventListener('click', handleBillAction);
 
 // ---------- CSV export ----------
 
@@ -576,8 +813,8 @@ function exportCSV() {
     alert('No entries to export in the current view.');
     return;
   }
-  const header = ['Name', 'Unit', 'Paid', 'Rent', 'Balance', 'Status', 'Date'];
-  const rows = list.map(e => [e.name, e.unit, e.paid, e.rent, e.balance, stampFor(e).label, e.date]);
+  const header = ['Name', 'Unit', 'Paid', 'Due', 'Balance', 'Status', 'For month', 'Date'];
+  const rows = list.map(e => [e.name, e.unit, e.paid, e.due, e.balance, stampFor(e).label, entryMonth(e), e.date]);
   const csv = [header, ...rows].map(r => r.map(csvEscape).join(',')).join('\n');
 
   const blob = new Blob([csv], { type: 'text/csv' });
@@ -647,7 +884,7 @@ const comparisonChart = new Chart(ctx2, {
     labels: [],
     datasets: [
       { label: 'Collected (Ksh)', data: [], backgroundColor: '#2f6b4f', borderRadius: 6 },
-      { label: 'Rent due (Ksh)', data: [], backgroundColor: '#a23b2e', borderRadius: 6 }
+      { label: 'Amount due (Ksh)', data: [], backgroundColor: '#a23b2e', borderRadius: 6 }
     ]
   },
   options: {
@@ -704,6 +941,9 @@ const tenantForm = document.getElementById('tenantManageForm');
 const tName = document.getElementById('tName');
 const tUnit = document.getElementById('tUnit');
 const tRent = document.getElementById('tRent');
+const tMoveIn = document.getElementById('tMoveIn');
+const tWater = document.getElementById('tWater');
+const tDeposit = document.getElementById('tDeposit');
 const tSubmit = document.getElementById('tSubmit');
 const tCancel = document.getElementById('tCancel');
 const tenantFormTitle = document.getElementById('tenantFormTitle');
@@ -736,21 +976,28 @@ function populateTenantSelect() {
     tenantSelect.value = current;
     if (!editingId) {
       unitField.value = tenantUnits[current] || '';
-      monthlyRent.value = tenantRents[current] || '';
+      updateDueDisplay();
     }
   } else if (!editingId) {
     tenantSelect.value = '';
     unitField.value = '';
-    monthlyRent.value = '';
+    updateDueDisplay();
   }
 }
 
 function tenantRow(t, buttons) {
+  const extras = [];
+  if (t.water) extras.push(`Water ${money(t.water)}`);
+  if (t.deposit) extras.push(`Deposit ${money(t.deposit)}`);
+  const moved = t.moveIn
+    ? `<div class="unpaid-meta">Moved in ${new Date(t.moveIn + 'T00:00:00').toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}</div>`
+    : '';
   return `
     <li>
       <div>
         <div class="unpaid-name">${escapeHTML(t.name)}</div>
-        <div class="unpaid-meta">${escapeHTML(t.unit)} &middot; Ksh ${t.rent.toLocaleString()} / month</div>
+        <div class="unpaid-meta">${escapeHTML(t.unit)} &middot; ${money(t.rent)} / month${extras.map(x => ' &middot; ' + x).join('')}</div>
+        ${moved}
       </div>
       <div class="row-actions">${buttons}</div>
     </li>`;
@@ -772,6 +1019,11 @@ function renderTenantsList() {
   movedOutWrap.hidden = gone.length === 0;
   movedOutListEl.innerHTML = gone.map(t => tenantRow(t,
     `<button class="icon-btn edit" data-act="restore" data-id="${t.id}">Restore</button>`)).join('');
+}
+
+function resetTenantForm() {
+  tenantForm.reset();
+  tMoveIn.value = todayStr; // new tenants usually move in today
 }
 
 function tenantsChanged() {
@@ -799,6 +1051,9 @@ function handleTenantAction(e) {
     tName.value = t.name;
     tUnit.value = t.unit;
     tRent.value = t.rent;
+    tWater.value = t.water || '';
+    tDeposit.value = t.deposit || '';
+    tMoveIn.value = t.moveIn || '';
     tSubmit.textContent = 'Update tenant';
     tenantFormTitle.textContent = 'Edit tenant';
     tCancel.hidden = false;
@@ -808,12 +1063,12 @@ function handleTenantAction(e) {
   } else if (act === 'moveout') {
     if (!confirm(`Mark ${t.name} as moved out? Their past payments stay in the records, but they will no longer show in the payment form or the unpaid tracker.`)) return;
     t.active = false;
-    if (editingTenantId === t.id) { exitTenantEdit(); tenantForm.reset(); }
+    if (editingTenantId === t.id) { exitTenantEdit(); resetTenantForm(); }
     tenantsChanged();
   } else if (act === 'delete') {
     if (!confirm(`Delete ${t.name}? They have no payments recorded, so nothing else is affected.`)) return;
     tenants = tenants.filter(x => x.id !== t.id);
-    if (editingTenantId === t.id) { exitTenantEdit(); tenantForm.reset(); }
+    if (editingTenantId === t.id) { exitTenantEdit(); resetTenantForm(); }
     tenantsChanged();
   } else if (act === 'restore') {
     const clash = tenants.find(x => x.active && x.unit.toLowerCase() === t.unit.toLowerCase());
@@ -841,6 +1096,13 @@ tenantForm.addEventListener('submit', function (e) {
   if (!unit) { showTenantError('Please enter the unit, for example E1.'); return; }
   if (isNaN(rent) || rent <= 0) { showTenantError('Enter a monthly rent above 0.'); return; }
 
+  const water = tWater.value.trim() === '' ? 0 : parseFloat(tWater.value);
+  const deposit = tDeposit.value.trim() === '' ? 0 : parseFloat(tDeposit.value);
+  const moveIn = tMoveIn.value;
+  if (isNaN(water) || water < 0) { showTenantError('Water should be 0 or more.'); return; }
+  if (isNaN(deposit) || deposit < 0) { showTenantError('Deposit should be 0 or more.'); return; }
+  if (deposit > 0 && !moveIn) { showTenantError('Add the move-in date so the app knows which month the deposit is for.'); return; }
+
   const sameName = tenants.find(t => t.name.toLowerCase() === name.toLowerCase() && t.id !== editingTenantId);
   if (sameName) {
     showTenantError(sameName.active
@@ -861,24 +1123,34 @@ tenantForm.addEventListener('submit', function (e) {
       t.name = name;
       t.unit = unit;
       t.rent = rent;
+      t.water = water;
+      t.deposit = deposit;
+      t.moveIn = moveIn;
       if (oldName !== name) {
         // keep their payment history attached to the new name
         entries.forEach(en => { if (en.name === oldName) en.name = name; });
         saveEntries();
+        Object.keys(charges).forEach(k => {
+          if (k.startsWith(oldName + '|')) {
+            charges[name + k.slice(oldName.length)] = charges[k];
+            delete charges[k];
+          }
+        });
+        saveCharges();
       }
     }
     exitTenantEdit();
   } else {
-    tenants.push({ id: 't' + Date.now(), name, unit, rent, active: true });
+    tenants.push({ id: 't' + Date.now(), name, unit, rent, water, deposit, moveIn, active: true });
   }
 
-  tenantForm.reset();
+  resetTenantForm();
   tenantsChanged();
 });
 
 tCancel.addEventListener('click', function () {
   exitTenantEdit();
-  tenantForm.reset();
+  resetTenantForm();
   clearTenantError();
 });
 
@@ -922,6 +1194,8 @@ window.addEventListener('resize', queueNavUpdate);
 
 // ---------- initial render ----------
 
+resetTenantForm();
+populateForMonthSelect();
 renderWelcome();
 populateTenantSelect();
 renderTenantsList();
