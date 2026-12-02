@@ -221,6 +221,144 @@ a.ghost-btn {
   white-space: nowrap;
 }
 
+/* Move-out settlement */
+.settle-dialog {
+  margin: auto;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 24px;
+  width: min(520px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+}
+
+.settle-dialog::backdrop {
+  background: rgba(10, 18, 14, 0.6);
+}
+
+.settle-dialog h2 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 21px;
+}
+
+.settle-sub {
+  color: var(--ink-soft);
+  font-size: 13px;
+  margin: 2px 0 16px;
+}
+
+.settle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.deduction-list {
+  list-style: none;
+  margin-bottom: 10px;
+}
+
+.deduction-row {
+  display: grid;
+  grid-template-columns: 1fr 104px auto;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.settle-dialog .d-del {
+  width: auto;
+  min-height: 0;
+  padding: 0 14px;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.settle-result {
+  margin-top: 20px;
+  padding: 14px 16px;
+  background: var(--stripe);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.settle-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  padding: 4px 0;
+  color: var(--ink-soft);
+}
+
+.settle-line span:last-child {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.settle-line.sub {
+  padding-left: 12px;
+  font-size: 13px;
+}
+
+.settle-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.settle-total span:last-child {
+  font-family: var(--font-mono);
+}
+
+.settle-total.refund { color: var(--paid); }
+.settle-total.owes { color: var(--due); }
+
+.settle-note {
+  margin-top: 12px;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--partial);
+  background: color-mix(in srgb, var(--partial) 12%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.settle-note[hidden] {
+  display: none;
+}
+
+.settle-date {
+  margin-top: 18px;
+}
+
+.settle-details {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.settle-details summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  padding: 4px 0;
+}
+
+.settle-details[open] {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
 .field-hint {
   display: block;
   margin-top: 6px;

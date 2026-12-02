@@ -275,6 +275,50 @@
     </main>
   </div>
 
+  <!-- Move-out settlement -->
+  <dialog id="settleDialog" class="settle-dialog">
+    <form id="settleForm">
+      <h2 id="settleTitle">Move out</h2>
+      <p class="settle-sub" id="settleSub"></p>
+      <p class="form-error" id="settleError"></p>
+
+      <h3 class="sub-head first">Money you are holding</h3>
+      <div class="settle-grid">
+        <div class="field">
+          <label for="sDeposit">Deposit (Ksh)</label>
+          <input type="number" id="sDeposit" min="0" step="1" inputmode="numeric" placeholder="0">
+        </div>
+        <div class="field">
+          <label for="sElecHeld">Electricity (Ksh)</label>
+          <input type="number" id="sElecHeld" min="0" step="1" inputmode="numeric" placeholder="0">
+        </div>
+      </div>
+
+      <h3 class="sub-head">Final electricity bill</h3>
+      <div class="field">
+        <label for="sElecBill">Amount from the KPLC portal (Ksh)</label>
+        <input type="number" id="sElecBill" min="0" step="1" inputmode="numeric" placeholder="0">
+      </div>
+
+      <h3 class="sub-head">Other deductions</h3>
+      <ul class="deduction-list" id="sDeductions"></ul>
+      <button type="button" id="sAddDeduction" class="ghost-btn">+ Add a deduction</button>
+
+      <div class="settle-result" id="sResult"></div>
+      <p class="settle-note" id="sOwing" hidden></p>
+
+      <div class="field settle-date">
+        <label for="sDate">Move-out date</label>
+        <input type="date" id="sDate" required>
+      </div>
+
+      <div class="form-actions">
+        <button type="submit" id="sConfirm">Confirm move out</button>
+        <button type="button" id="sCancel" class="ghost-btn">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="script.js"></script>
 </body>
 </html>

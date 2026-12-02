@@ -980,8 +980,7 @@ function renderTenantsList() {
   document.getElementById('tenantEmptyState').style.display = current.length === 0 ? 'block' : 'none';
 
   movedOutWrap.hidden = gone.length === 0;
-  movedOutListEl.innerHTML = gone.map(t => tenantRow(t,
-    `<button class="icon-btn edit" data-act="restore" data-id="${t.id}">Restore</button>`)).join('');
+  movedOutListEl.innerHTML = gone.map(movedOutRow).join('');
 }
 
 function resetTenantForm() {
@@ -1025,10 +1024,7 @@ function handleTenantAction(e) {
     tenantForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
     tName.focus();
   } else if (act === 'moveout') {
-    if (!confirm(`Mark ${t.name} as moved out? Their past payments stay in the records, but they will no longer show in the payment form or the unpaid tracker.`)) return;
-    t.active = false;
-    if (editingTenantId === t.id) { exitTenantEdit(); resetTenantForm(); }
-    tenantsChanged();
+    openSettlement(t);
   } else if (act === 'delete') {
     if (!confirm(`Delete ${t.name}? They have no payments recorded, so nothing else is affected.`)) return;
     tenants = tenants.filter(x => x.id !== t.id);
@@ -1041,6 +1037,8 @@ function handleTenantAction(e) {
       return;
     }
     t.active = true;
+    delete t.settlement;
+    delete t.movedOutOn;
     tenantsChanged();
   }
 }
@@ -1120,6 +1118,204 @@ tCancel.addEventListener('click', function () {
   resetTenantForm();
   clearTenantError();
 });
+
+// ---------- move-out settlement ----------
+
+const settleDialog = document.getElementById('settleDialog');
+const settleForm = document.getElementById('settleForm');
+const settleTitle = document.getElementById('settleTitle');
+const settleSub = document.getElementById('settleSub');
+const settleError = document.getElementById('settleError');
+const sDeposit = document.getElementById('sDeposit');
+const sElecHeld = document.getElementById('sElecHeld');
+const sElecBill = document.getElementById('sElecBill');
+const sDate = document.getElementById('sDate');
+const sDeductions = document.getElementById('sDeductions');
+const sResult = document.getElementById('sResult');
+const sOwing = document.getElementById('sOwing');
+let settlingTenantId = null;
+
+function niceDate(str) {
+  return new Date(str + 'T00:00:00').toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function numOf(input) {
+  const v = parseFloat(input.value);
+  return isNaN(v) ? 0 : v;
+}
+
+function showSettleError(msg) {
+  settleError.textContent = msg;
+  settleError.classList.add('visible');
+}
+
+function clearSettleError() {
+  settleError.textContent = '';
+  settleError.classList.remove('visible');
+}
+
+// Unpaid rent and bills for a tenant (months on record, plus this month)
+function tenantOwing(name) {
+  const totals = monthTotals();
+  const months = new Set(
+    Object.keys(charges).filter(k => k.startsWith(name + '|')).map(k => k.slice(name.length + 1))
+  );
+  const t = tenantByName(name);
+  const current = monthKeyFromDate(new Date());
+  if (t && (!t.moveIn || monthKey(t.moveIn) <= current)) months.add(current);
+  let owed = 0;
+  months.forEach(m => {
+    owed += Math.max(chargeTotal(chargeFor(name, m)) - (totals[chargeKey(name, m)] || 0), 0);
+  });
+  return owed;
+}
+
+function deductionRowHTML(note, amount) {
+  return `
+    <li class="deduction-row">
+      <input type="text" class="d-note" placeholder="e.g. Repainting" value="${escapeHTML(note || '')}" autocomplete="off">
+      <input type="number" class="d-amt" min="0" step="1" inputmode="numeric" placeholder="Ksh" value="${amount || ''}">
+      <button type="button" class="icon-btn delete d-del" aria-label="Remove this deduction">&times;</button>
+    </li>`;
+}
+
+function readDeductions() {
+  return [...sDeductions.querySelectorAll('li')]
+    .map(li => ({
+      note: li.querySelector('.d-note').value.trim(),
+      amount: parseFloat(li.querySelector('.d-amt').value)
+    }))
+    .filter(d => d.note || !isNaN(d.amount));
+}
+
+function settlementLines(held, bill, deds, result) {
+  return `
+    <div class="settle-line"><span>Money you are holding</span><span>${money(held)}</span></div>
+    <div class="settle-line"><span>Final electricity bill</span><span>- ${money(bill)}</span></div>
+    <div class="settle-line"><span>Other deductions</span><span>- ${money(deds)}</span></div>
+    <div class="settle-total ${result < 0 ? 'owes' : 'refund'}">
+      <span>${result < 0 ? 'Tenant still owes you' : 'Refund to tenant'}</span>
+      <span>${money(Math.abs(result))}</span>
+    </div>`;
+}
+
+function updateSettlement() {
+  const held = numOf(sDeposit) + numOf(sElecHeld);
+  const bill = numOf(sElecBill);
+  const deds = readDeductions().reduce((sum, d) => sum + (isNaN(d.amount) ? 0 : d.amount), 0);
+  sResult.innerHTML = settlementLines(held, bill, deds, held - bill - deds);
+}
+
+function openSettlement(t) {
+  settlingTenantId = t.id;
+  settleTitle.textContent = 'Move out: ' + t.name;
+  settleSub.textContent = 'Unit ' + t.unit;
+  clearSettleError();
+  sDeposit.value = t.deposit || '';
+  sElecHeld.value = t.electricity || '';
+  sElecBill.value = '';
+  sDate.value = todayStr;
+  sDeductions.innerHTML = deductionRowHTML();
+  const owed = tenantOwing(t.name);
+  sOwing.hidden = owed <= 0;
+  sOwing.textContent = owed > 0
+    ? `Heads up: ${t.name} still owes ${money(owed)} in unpaid rent or bills. Your agreement says the deposit cannot be used to pay rent, so this is not taken off the refund above. Collect it separately.`
+    : '';
+  updateSettlement();
+  settleDialog.showModal();
+}
+
+settleForm.addEventListener('input', updateSettlement);
+
+sDeductions.addEventListener('click', e => {
+  const del = e.target.closest('.d-del');
+  if (!del) return;
+  del.closest('li').remove();
+  updateSettlement();
+});
+
+document.getElementById('sAddDeduction').addEventListener('click', () => {
+  sDeductions.insertAdjacentHTML('beforeend', deductionRowHTML());
+  const notes = sDeductions.querySelectorAll('.d-note');
+  notes[notes.length - 1].focus();
+});
+
+document.getElementById('sCancel').addEventListener('click', () => settleDialog.close());
+
+settleForm.addEventListener('submit', e => {
+  e.preventDefault();
+  clearSettleError();
+  const t = tenants.find(x => x.id === settlingTenantId);
+  if (!t) { settleDialog.close(); return; }
+
+  const deposit = numOf(sDeposit);
+  const electricityHeld = numOf(sElecHeld);
+  const electricityBill = numOf(sElecBill);
+  if (deposit < 0 || electricityHeld < 0 || electricityBill < 0) {
+    showSettleError('Amounts cannot be negative.');
+    return;
+  }
+  if (!sDate.value) { showSettleError('Pick the move-out date.'); return; }
+
+  const deductions = [];
+  for (const d of readDeductions()) {
+    if (isNaN(d.amount)) { showSettleError(`Add an amount for \u201c${d.note}\u201d, or remove that line.`); return; }
+    if (d.amount < 0) { showSettleError('Deduction amounts cannot be negative.'); return; }
+    if (d.amount === 0) continue;
+    deductions.push({ note: d.note || 'Deduction', amount: d.amount });
+  }
+
+  const dedTotal = deductions.reduce((sum, d) => sum + d.amount, 0);
+  t.active = false;
+  t.movedOutOn = sDate.value;
+  t.settlement = {
+    date: sDate.value,
+    deposit,
+    electricityHeld,
+    electricityBill,
+    deductions,
+    refund: deposit + electricityHeld - electricityBill - dedTotal
+  };
+
+  if (editingTenantId === t.id) { exitTenantEdit(); resetTenantForm(); }
+  settlingTenantId = null;
+  settleDialog.close();
+  tenantsChanged();
+});
+
+function movedOutRow(t) {
+  const s = t.settlement;
+  let details;
+  if (s) {
+    const dedTotal = s.deductions.reduce((sum, d) => sum + d.amount, 0);
+    const itemised = s.deductions.map(d =>
+      `<div class="settle-line sub"><span>${escapeHTML(d.note)}</span><span>- ${money(d.amount)}</span></div>`).join('');
+    details = `
+      <div class="unpaid-meta">Moved out ${niceDate(s.date)} &middot; ${s.refund >= 0 ? 'Refund ' + money(s.refund) : 'Owes ' + money(-s.refund)}</div>
+      <details class="settle-details">
+        <summary>See breakdown</summary>
+        <div class="settle-line"><span>Deposit held</span><span>${money(s.deposit)}</span></div>
+        <div class="settle-line"><span>Electricity held</span><span>${money(s.electricityHeld)}</span></div>
+        <div class="settle-line"><span>Final electricity bill</span><span>- ${money(s.electricityBill)}</span></div>
+        ${itemised}
+        <div class="settle-total ${s.refund < 0 ? 'owes' : 'refund'}">
+          <span>${s.refund < 0 ? 'Tenant owed you' : 'Refund to tenant'}</span>
+          <span>${money(Math.abs(s.refund))}</span>
+        </div>
+      </details>`;
+  } else {
+    details = `<div class="unpaid-meta">${money(t.rent)} / month</div>`;
+  }
+  return `
+    <li class="bill-row">
+      <div class="bill-main">
+        <div class="unpaid-name">${escapeHTML(t.name)}</div>
+        <div class="unpaid-meta">${escapeHTML(t.unit)}</div>
+        ${details}
+      </div>
+      <div class="row-actions"><button class="icon-btn edit" data-act="restore" data-id="${t.id}">Restore</button></div>
+    </li>`;
+}
 
 // ---------- phone sort dropdown ----------
 
