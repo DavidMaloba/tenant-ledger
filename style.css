@@ -221,6 +221,131 @@ a.ghost-btn {
   white-space: nowrap;
 }
 
+/* Sign-in screen */
+body.locked .container {
+  display: none;
+}
+
+.login-screen {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--paper);
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+body.locked .login-screen {
+  display: flex;
+}
+
+.login-card {
+  width: min(400px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 28px 24px;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.login-brand .brand-mark {
+  color: var(--gold);
+  font-size: 20px;
+}
+
+.login-brand h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 26px;
+}
+
+.login-sub {
+  color: var(--ink-soft);
+  font-size: 13px;
+  margin: 4px 0 22px;
+}
+
+.login-card .field {
+  margin-bottom: 14px;
+}
+
+.login-card button[type="submit"] {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+.login-card button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.login-loading {
+  text-align: center;
+  color: var(--ink-soft);
+  padding: 24px 0;
+}
+
+.link-btn {
+  display: block;
+  margin: 14px auto 0;
+  background: none;
+  border: none;
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  background: none;
+  color: var(--ink);
+}
+
+.form-error.good {
+  background: color-mix(in srgb, var(--paid) 12%, transparent);
+  border-color: color-mix(in srgb, var(--paid) 35%, transparent);
+  color: var(--paid);
+}
+
+.primary-btn {
+  padding: 12px 22px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.sync-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.sync-actions button {
+  min-height: 48px;
+}
+
+.header-right {
+  flex-wrap: wrap;
+}
+
 /* Move-out settlement */
 .settle-dialog {
   margin: auto;
@@ -1026,7 +1151,11 @@ section[id], header[id] {
   }
   .header-right {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .header-right .saved-indicator {
+    flex: 1 1 100%;
   }
 
   /* Stats: owed card on top, the other two side by side */

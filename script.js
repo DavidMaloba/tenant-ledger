@@ -19,6 +19,14 @@ const dueBreakdown = document.getElementById('dueBreakdown');
 
 const STORAGE_KEY = 'tenantLedgerEntries';
 
+// Cloud saving is switched on by cloud.js once you are signed in.
+// While the app is being filled from the cloud, saves are not sent back.
+let cloudSuppressed = false;
+function pushToCloud(key) {
+  if (cloudSuppressed || !window.cloudPush) return;
+  window.cloudPush(key, key === 'entries' ? entries : key === 'tenants' ? tenants : charges);
+}
+
 // ---------- tenants (editable from the Tenants section) ----------
 
 const TENANTS_KEY = 'tenantLedgerTenants';
@@ -60,6 +68,7 @@ function loadTenants() {
 function saveTenants() {
   localStorage.setItem(TENANTS_KEY, JSON.stringify(tenants));
   updateSavedIndicator('Saved');
+  pushToCloud('tenants');
 }
 
 function sortedTenants() {
@@ -99,6 +108,7 @@ function loadCharges() {
 
 function saveCharges() {
   localStorage.setItem(CHARGES_KEY, JSON.stringify(charges));
+  pushToCloud('charges');
 }
 
 let charges = loadCharges();
@@ -257,6 +267,7 @@ function clearFormError() {
 function saveEntries() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
   updateSavedIndicator('Saved');
+  pushToCloud('entries');
 }
 
 function loadEntries() {
@@ -1354,6 +1365,58 @@ function queueNavUpdate() {
 
 window.addEventListener('scroll', queueNavUpdate, { passive: true });
 window.addEventListener('resize', queueNavUpdate);
+
+// ---------- hooks used by cloud.js ----------
+
+function normalizeTenant(t) {
+  return { water: 0, deposit: 0, electricity: 0, moveIn: '', ...t };
+}
+
+window.LedgerApp = {
+  getData() {
+    return { tenants, entries, charges };
+  },
+
+  // Does this device hold anything beyond the starting list of tenants?
+  hasLocalData() {
+    const starting = JSON.stringify(DEFAULT_TENANTS.map(normalizeTenant));
+    return entries.length > 0 || Object.keys(charges).length > 0 || JSON.stringify(tenants) !== starting;
+  },
+
+  freshData() {
+    return { tenants: DEFAULT_TENANTS.map(normalizeTenant), entries: [], charges: {} };
+  },
+
+  // Fill the app from the cloud copy
+  setData(d) {
+    cloudSuppressed = true;
+    try {
+      tenants = (Array.isArray(d.tenants) ? d.tenants : DEFAULT_TENANTS).map(normalizeTenant);
+      entries = Array.isArray(d.entries) ? d.entries : [];
+      charges = d.charges && typeof d.charges === 'object' && !Array.isArray(d.charges) ? d.charges : {};
+      try {
+        localStorage.setItem(TENANTS_KEY, JSON.stringify(tenants));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+        localStorage.setItem(CHARGES_KEY, JSON.stringify(charges));
+      } catch (err) { /* storage blocked: the cloud copy is still the real one */ }
+      rebuildTenantMaps();
+      migrateCharges();
+      onDataChanged();
+    } finally {
+      cloudSuppressed = false;
+    }
+  },
+
+  setStatus(text) {
+    document.getElementById('savedIndicator').textContent = text;
+  },
+
+  clearLocal() {
+    [TENANTS_KEY, STORAGE_KEY, CHARGES_KEY].forEach(k => {
+      try { localStorage.removeItem(k); } catch (err) { /* ignore */ }
+    });
+  }
+};
 
 // ---------- initial render ----------
 
